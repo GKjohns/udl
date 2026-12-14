@@ -133,9 +133,9 @@ The mocks in this repo use a fictional corpus, the Tropicana Island Papers: 1.2 
 
 ## Open questions
 
-1. How is a multi-question Jev request billed, and what rate limit does a single organisation get? At 8 workers a million units takes about six hours; the design assumes we can run far wider.
+1. ~~How is a multi-question Jev request billed, and what rate limit does a single organisation get?~~ Measured on Enron (December 2026): the unit's text is billed once per request, so 10 questions cost 1.21 times one (about 17 tokens per extra question). The AI Gateway allows 3,000 Jev requests a minute (50 per second); short bursts reach 500 per second and then hit a 429. So a million units takes about six hours whatever the width, for about $26 per question, and the case for asking many questions in one pass is stronger than the design assumed. Repeat calls flipped on 0.8% of 500 units, lower than the 3% seen earlier.
 2. How good is Jev on images of scanned pages compared with OCR followed by text? If it is good, some columns can skip OCR entirely.
-3. Storage. Postgres with pgvector is the default. A local-first mode (DuckDB and files on disk) matters for corpora that must not leave a machine.
+3. ~~Storage.~~ Decided for v1: the corpus lives as immutable Parquet files in object storage, queried by DuckDB inside the app's serverless functions, with Postgres holding only the control plane. Measured on Enron's 517,401 messages: a regex over every message takes 3.8 seconds, a join of two label columns 0.23 seconds and a single-message lookup 0.06 seconds, once each function keeps one DuckDB instance per corpus warm (a fresh instance per request was 5 to 20 times slower at the tail). The same engine pointed at a folder is the local-first mode for corpora that must not leave a machine. No vector index yet.
 4. How small can the calibration sample be before the precision estimate is useless? The published guidance says 100 to 200 labels.
 5. Recall audits cost money too. What is the right default sample size for a discard pile?
 6. A larger synthetic corpus with an answer key. Fifteen documents test logic; they do not test scale.

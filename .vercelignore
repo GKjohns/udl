@@ -1,0 +1,12 @@
+# Never upload local corpus data or probe output with `vercel deploy`.
+data/
+scripts/out/
+verification/local/
+*.parquet
+*.mbox
+*.eml
+.env
+.env.*
+.output
+.nuxt
+node_modules

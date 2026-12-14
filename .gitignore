@@ -22,3 +22,13 @@ logs
 .env
 .env.*
 !.env.example
+
+# Corpus data and probe output (never commit; this repo is public)
+*.parquet
+*.mbox
+*.eml
+data/
+scripts/out/
+.vercel
+verification/local/
+.env*

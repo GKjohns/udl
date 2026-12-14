@@ -1,7 +1,7 @@
 # UDL working v1: implementation plan
 
 **Created:** December 14, 2026 (revised the same day after three review passes)
-**Status:** Not Started
+**Status:** Sprint 0 done (gate passed, Inngest measurement pending keys); Sprint 1 not started
 **Context:** UDL is a concept doc ([CONCEPT.md](../../CONCEPT.md)) and five mocked screens. This plan turns it into something that ingests a real corpus, runs real Jev sweeps, keeps a real ledger, and lets an agent and an investigator query it.
 
 **Goal:** Upload a corpus of roughly 500k messages (or a CSV), ask a question in English, watch a priced funnel build, and end with a cited finding, with every dollar on the ledger.
@@ -22,7 +22,7 @@
 - **Per-sprint loop.** Typecheck, lint, build, browser check of the touched screens, update this file (status and deviations) and `internal_docs/architecture.md`, report. The verification artifact lives in this folder (`verification/index.html`, captioned `.webp` screenshots, and a numbers table per sprint linking to `evals/results/*.json`) and is required before calling the work done.
 - **Commit and push.** Commit per sprint. Do not push or deploy without Kyle's say-so.
 - **This repo is public.** No secrets, no corpus data, no absolute home paths, no project refs, bucket URLs or signed tokens in commits. Committed screenshots use the synthetic fixtures only. Enron is public but contains real people's email: never commit its text or Parquet, and keep Enron screenshots to aggregates or in a gitignored folder. Before each commit run `git grep -nE '/Users/|supabase\.co|token=|sb_secret|vck_'`.
-- **Account setup.** Kyle approved a new Supabase project for UDL (2026-12-14); the executor creates it through the Supabase MCP (confirm the cost prompt), links a Vercel project and creates a dedicated AI Gateway key. Inngest keys for a new app in the existing account come from Kyle.
+- **Account setup.** Done in Sprint 0: Supabase project `udl` (us-east-1, Pro), Vercel project `udl` (iad1, linked to the GitHub repo), AI Gateway key `udl` ($50 a month, alerts at 50/75/100%). Still from Kyle: Inngest keys, Storage S3 access keys, raising the Storage global upload limit. Always deploy with `vercel deploy --target preview`; a plain first `vercel deploy` goes to production.
 
 ---
 
@@ -45,9 +45,9 @@ Why this fits UDL in particular:
 
 What it costs:
 
-- **A native binary on Vercel.** `@duckdb/node-api` has hit a `GLIBCXX` loading error on Vercel before, the Nitro bundling setup is unverified, and the `httpfs` extension has to be available at cold start. Sprint 0 proves or kills this.
-- **DuckDB's lock-down settings are not a sandbox.** DuckDB's own docs say so. The function also holds server secrets. Sprint 0 runs a list of negative tests; if any fails, agent SQL moves to a second Vercel project that holds no secrets except storage read access (same team, not a new vendor).
-- **Full-text scans read the whole text column.** At a million units that is roughly 800 MB per regex, perhaps 10 to 15 seconds, and it counts against Supabase egress, which is pooled across every project in the org. Scans are metered and capped (design decision 8).
+- **A native binary on Vercel.** Proven in Sprint 0: Nitro traces `@duckdb/node-api` and its shared library with no config (79 MB function), and cold start is 2.4 to 2.7 s. `httpfs` downloads at cold start today; Sprint 1 vendors it.
+- **DuckDB's lock-down settings are not a sandbox.** DuckDB's own docs say so. The function also holds server secrets. Sprint 0 ran the negative tests: the config lock alone let `CREATE SECRET`, `ATTACH ':memory:'` and an uninterruptible CPU loop through, and a SELECT-only statement guard closed all three. Agent SQL stays in the main project on the condition that the guard ships with `lake.ts` (see `spike_results.md`).
+- **Full-text scans read the whole text column.** Measured on Enron (517k messages, 182 MB of Parquet): 3.8 s warm, 5.2 s median on a fresh instance. It counts against Supabase egress, which is pooled across every project in the org, though a cached instance re-reads from memory. Scans are metered and capped (design decision 8).
 - **No text or vector index.** v1 does without both.
 
 ### Option B (fallback): Postgres only
@@ -101,7 +101,7 @@ A file is queryable only once it has a `lake_files` row. Registered files are ne
 
 | Path | Columns |
 |---|---|
-| `units/<kind>/part-NNNNN.parquet` | `unit_id` (bigint, dense per corpus), `kind`, `source_id`, `doc_id`, `parent_unit_id`, `ts`, `author`, `recipients` (list), `title`, `preview` (first 300 characters), `text`, `token_est`, `truncated` (bool), `content_hash`, `meta` (JSON). Sorted by `unit_id`, row groups of about 2,000 rows. |
+| `units/<kind>/part-NNNNN.parquet` | `unit_id` (bigint, dense per corpus), `kind`, `source_id`, `doc_id`, `parent_unit_id`, `ts`, `author`, `recipients` (list), `title`, `preview` (first 300 characters), `text`, `token_est`, `truncated` (bool), `content_hash`, `meta` (JSON). Sorted by `unit_id`, row groups of about 16,000 rows, files under 40 MB (Sprint 0: 2,000-row groups made thousands of range requests per scan; 64,000 ran out of memory and slowed lookups). |
 | `columns/<column_id>/<sweep_id>.parquet` | `unit_id`, `p` (boolean), or `choice` + `p` + `probs` (choice), or `score` + `probs` (score), `model_version`. One file per finished sweep; a later sweep over more units adds a file. |
 | `tables/<name>.parquet` | Whatever the uploaded file contained. |
 | `sets/<set_id>.parquet` | `unit_id` only. Tracked in the `sets` table, not in `lake_files`. |
@@ -140,15 +140,15 @@ A SQL view `findings_cost` gives corpus spend divided by corroborated findings, 
 2. **One request per unit, many questions.** Jev reads the state once per request (13 questions in one call cost about 8% of 13 separate calls, by the vendor's own benchmark). A sweep takes a list of questions and produces one column each.
 3. **Sweeps run over a target file, in chunks, with chunk-level idempotency.** `sweep-run` writes the list of unit ids to answer (the target set minus units that already have a value for the same question and model version) to `_staging/<sweep>/targets.parquet`. A chunk is a row range of that file and writes one staging file. It is done when its `sweep_chunks` row says so; a retry overwrites its own staging file. A timeout repeats at most one chunk, about five cents of Jev. No per-unit rows go to Postgres.
 4. **Finalize registers; nothing else does.** When a chunk finishes it counts the chunks still open; whoever sees zero sends `sweep/finalize.requested`. Finalize merges the staging files into one column file, inserts the `lake_files` row, updates the column and closes the `ops` row. It is idempotent (unique path). A cancelled or failed sweep leaves nothing visible to queries, and no running query ever has a file deleted under it.
-5. **Throughput is the provider's limit, so adapt to it.** UDL reaches Jev through the AI Gateway and has no TypeSafe account, so there is nobody to ask for a number, and the limit is unpublished. Each chunk's pool starts at 16 calls in flight, adds one per clean batch up to 64, and halves on a 429 or 529 while honouring `retry-after`. The sweep records its observed rate and the UI shows an ETA from it. If the provider allows the full rate, a million units takes around half an hour; at a tenth of it, a few hours for the same money.
-6. **Share the Inngest account politely.** The free tier allows 5 concurrent steps across the whole account, which other live projects' crons also need. UDL's chunk function uses an account-scoped concurrency key limited to 2, so at most 128 calls are in flight and three slots stay free. Each chunk is a single step. `retries: 2`, and a chunk stops at 3 attempts. Sprint 0 records executions per sweep against the 50,000 a month the account shares.
+5. **Throughput is the gateway's limit, so pace to it.** Sprint 0 measured it: the AI Gateway allows 3,000 Jev requests per minute (50 rps), probably per team and so shared with other projects that call Jev; bursts above it work for seconds and then return 429 (`GatewayRateLimitError`, "Retry after Ns", not billed). UDL paces to 2,700 a minute, split across its two concurrent chunks (about 22 rps each), with 4 to 16 calls in flight (latency is 150 to 230 ms), and backs off for the stated retry-after on a 429 or 529. The sweep records its observed rate and the UI shows an ETA from it: about 3.2 hours for an Enron pass and 6 hours for a million units, for the same money as a faster rate would cost. (Revised after Sprint 0; it said 16 to 64 in flight and half an hour per million.)
+6. **Share the Inngest account politely.** The free tier allows 5 concurrent steps across the whole account, which other live projects' crons also need. UDL's chunk function uses an account-scoped concurrency key limited to 2, so at most 32 calls are in flight and three slots stay free. Each chunk is a single step. `retries: 2`, and a chunk stops at 3 attempts. Sprint 0 records executions per sweep against the 50,000 a month the account shares.
 7. **Quote per paid step, not per plan.** The agent works one tool call at a time. Free steps just run. Every paid call carries an estimate; under the corpus's auto-run amount it runs, over it the call waits for a click (the AI SDK's `needsApproval` on the tool, `addToolApprovalResponse` on the client). At most 3 paid steps auto-run per human message; after that everything needs approval. This differs from the mock, which shows a whole plan up front with one Run button.
 8. **Rung 0 is metered and capped.** Every query records `bytes_scanned` and a cost from it. A corpus has a daily scan ceiling (a server constant, 20 GB to start) so an agent in a loop cannot eat the org's shared egress.
 9. **Sample first, always.** `sample_sweep` runs a question on 200 units inline (about a second and under a cent). It gives the hit rate, the full-run estimate and the items for calibration. A full sweep cannot start without one. A recall audit is the same operation pointed at a discard set.
 10. **Spend has four guards.** Sign-up is closed to an email allowlist. The corpus budget is checked in code before every paid operation and before each chunk (worst-case overshoot is the chunks already in flight, about ten cents). Server constants cap the budget and the unit count a corpus may have. The dedicated gateway key has a hard cap set well below the shared credit pool's usual balance (start at $50 a month with alerts), and a 402 from the gateway is terminal: the sweep stops and is marked `budget_exceeded`, never retried.
 11. **Documents are untrusted input.** Corpus text reaches Jev, the agent and sub-agents. Tool output is passed to the model as quoted data. The agent cannot promote a finding, cannot auto-run more than decision 7 allows, and gets one automatic continuation after a sweep before a human message is required. Remote images are stripped from rendered assistant text.
 12. **A sub-agent returns a finding, never raw text.** `investigate` runs a separate `generateText` loop with its own tools over a capped set and returns a claim, a confidence and citations, as one `ops` row with a cost cap.
-13. **One DuckDB instance per request.** Fluid compute runs concurrent requests in one process, and a locked configuration is tied to one corpus, so connections are not reused across requests. Memory and threads are set with neighbours in mind.
+13. **One locked DuckDB instance per corpus, a connection per request.** (Revised after Sprint 0, which measured a fresh instance per request at 3.2 s median and 21 s p95 for the label join, against 0.23 s and 1.15 s with a cached one.) Each function instance keeps a small module-scope LRU of locked instances keyed by corpus, each with DuckDB's external file and Parquet metadata caches on; a request opens and closes its own connection. The lock is per corpus, so sharing an instance across that corpus's requests does not widen anything. `memory_limit` 1 GB and 4 threads, with neighbours in mind (8 threads ran out of memory). Idle instances are evicted.
 
 ### Considered and rejected in review
 
@@ -161,7 +161,7 @@ A SQL view `findings_cost` gives corpus spend divided by corroborated findings, 
 
 ## Sprint breakdown
 
-### Sprint 0: prove the risky parts [Not Started]
+### Sprint 0: prove the risky parts [Done 2026-12-14; Inngest measurement pending keys]
 **Goal:** Measure the things the design depends on before building on them.
 **Estimated effort:** half to one day.
 
@@ -176,12 +176,23 @@ A SQL view `findings_cost` gives corpus spend divided by corroborated findings, 
 - 0.8 Write `spike_results.md` in this folder (no project refs or URLs) using this template: environment (region, function memory, DuckDB version); per gate: threshold, n, cold, warm p50/p95, pass or fail; Jev: tokens for 1 vs 10 questions, in-flight level vs 429 rate, sustained requests per second, flip rate, spend; Inngest executions used; the decision (A, A with Postgres text search, or B, and whether agent SQL needs its own project), the chosen chunk size, and the plan edits that follow. Update open questions 1 and 3 in CONCEPT.md with the numbers.
 
 #### Verification (the gate)
-- [ ] DuckDB loads in a deployed Vercel function; cold start under 3 s.
-- [ ] Label-join query under 2 s warm; single-unit lookup under 1 s; full regex over about 500k messages under 15 s.
-- [ ] Every sandbox negative test fails as required. If one does not, agent SQL moves to a secrets-free second Vercel project and the plan is edited before Sprint 1.
-- [ ] 10 Jev questions in one request cost well under 10 times one.
-- [ ] Jev's sustained rate is recorded. If it is under about 20 requests per second, shrink the chunk size so a chunk finishes well inside the function limit.
-- [ ] If a DuckDB line fails, stop and take the fallback before Sprint 1.
+- [x] DuckDB loads in a deployed Vercel function; cold start under 3 s. *2.35 to 2.72 s client time on a new deployment (n=3); DuckDB open 1.0 to 1.1 s of that.*
+- [x] Label-join query under 2 s warm; single-unit lookup under 1 s; full regex over about 500k messages under 15 s. *With a cached instance per corpus (n=10): join 0.23 s p50 / 1.15 s p95, lookup 0.06 / 0.25 s, regex 3.8 / 4.3 s over 517,401 messages. A fresh instance per request failed the join at p95 (21 s), hence the change to design decision 13.*
+- [x] Every sandbox negative test fails as required. *All of 0.5's list fail. Three extra cases (`CREATE SECRET`, `ATTACH ':memory:'`, a CPU loop that `interrupt()` did not stop on `connection.run`) pass the config lock and are refused by a SELECT-only statement guard with prepared execution. Agent SQL stays in the main project; the guard is now part of task 1.4.*
+- [x] 10 Jev questions in one request cost well under 10 times one. *1.21× (35,420 vs 29,300 tokens over 40 units); about 17 tokens per extra question.*
+- [x] Jev's sustained rate is recorded. *3,000 requests per minute (50 rps), a gateway limit; bursts reached 500 rps at 128 in flight with no 429 until the minute filled. Above 20 rps, so the chunk stays at 2,000 units; design decision 5 now paces to the limit.*
+- [x] If a DuckDB line fails, stop and take the fallback before Sprint 1. *No line failed. Decision: Option A, no Postgres text search.*
+- [ ] Inngest executions per sweep. *Pending Inngest keys; estimated at about 262 executions per Enron pass.*
+
+#### Sprint 0 results and deviations
+Full numbers: [spike_results.md](spike_results.md). Jev probe spend $0.135. Repeat-flip rate 0.8% (500 units). PNG state reaches Jev through the gateway (512×512 works, 64×64 is rejected for its dimensions).
+
+- The Storage S3 access keys could not be created through the MCP or CLI; the probe used S3 session-token auth (project ref, anon JWT, service-role JWT as the session token) instead. That stand-in must not ship: Sprint 1 uses real S3 access keys from Kyle.
+- The project's global Storage upload limit is still the 50 MB default even though the plan is Pro; the bucket's own limit is 10 GB. Probe files were split under 40 MB. Kyle raises the global limit before Sprint 1's 1 GB CSV check.
+- The first `vercel deploy` of the new project went to production (Vercel's default for a project with no production deployment). It serves only the mock screens with no environment variables; its auto-assigned `.vercel.app` production alias is public. All later deploys used `--target preview`. `vercel curl` also added a Protection Bypass for Automation secret to the project.
+- Preview env vars `PROBE_ENABLED` and `SUPABASE_SERVICE_ROLE_JWT` (probe only) are still set; the CLI requires a person to confirm removal.
+- No `verification/` page for Sprint 0: no screen changed, and the numbers live in `spike_results.md`.
+- Per-project Vercel spend budgets do not exist in the API (spend management is team-wide); the gateway key's $50 cap is the project-level spend guard. Adding the key to the Steward's watched keys is a production env change on the Monument Labs site and was left to Kyle.
 
 ---
 
@@ -193,7 +204,7 @@ A SQL view `findings_cost` gives corpus spend divided by corroborated findings, 
 - 1.1 Plumbing from cosmo, stripped. Copy the `supabase` config block, the two client plugins, `app/utils/userId.ts`, `server/utils/{auth,aiModels,inngest}.ts`, the login and confirm pages with their layout, `server/api/inngest.ts`, `server/utils/errorCapture.ts` with its Nitro plugin, `.env.example`, the `dev:inngest` script. Remove while copying: demo mode (`runtimeKeys.ts` demo path, `demoStore`) so the app fails closed without env; orgs, memberships and invitations; analytics. Rewrite `auth.global.ts` to guard every route except `/auth/**`, since UDL's pages are at the root. Remove the prerender rule for `/` in `nuxt.config.ts`. Close sign-up: disable it in Supabase or check an `ALLOWED_EMAILS` list in `requireUserId`. Add `jev: 'typesafe-ai/jev'` to `MODELS`.
 - 1.2 `db_migrations/0001_control_plane.sql` and `0002_app_errors.sql`: the tables above with RLS, plus the private `lake` bucket with a file-size limit, allowed MIME types, and a storage policy letting a user write only under `corpora/<a corpus they own>/raw/`. Add `db_migrations/README.md`. Apply through the Supabase MCP, run advisors, generate `app/types/database.types.ts`.
 - 1.3 `shared/types/`: `Unit`, `Column`, `Op`, `Sweep`, `Finding`, with ids, ISO timestamps and typed args per `op`. These replace the display-string types in `mock.ts`.
-- 1.4 `server/utils/lake.ts`: a fresh locked-down DuckDB instance per request with views built from `lake_files`; `query(corpusId, sql, {maxRows, timeoutMs})` returning rows and bytes scanned, with any credential or token redacted from error text; `writeParquet` for server-side writes. A separate ingest connection that is also locked to the source path, with table and column names from users whitelisted (`^[a-z_][a-z0-9_]{0,62}$`) and quoted.
+- 1.4 `server/utils/lake.ts`: a locked-down DuckDB instance per corpus, cached per function instance, with a new connection per request and views built from `lake_files` (design decision 13). Lockdown as proven in Sprint 0 (`scripts/duckdb-probe-endpoint.ts`): `ca_cert_file` set, `LocalFileSystem` left on but limited by `allowed_directories` (corpus prefix and a per-corpus temp directory) and `allowed_paths` (the CA bundle), `httpfs` vendored into the bundle rather than downloaded at cold start, and agent SQL passed through a guard that accepts exactly one prepared `SELECT` and runs it through that prepared statement (the path where `interrupt()` works), destroyed in `finally`. Query routes set `maxDuration: 60` as a backstop to the 20 s interrupt. Tests cover the Sprint 0 negative list; `query(corpusId, sql, {maxRows, timeoutMs})` returning rows and bytes scanned, with any credential or token redacted from error text; `writeParquet` for server-side writes. A separate ingest connection that is also locked to the source path, with table and column names from users whitelisted (`^[a-z_][a-z0-9_]{0,62}$`) and quoted.
 - 1.5 `server/utils/ops.ts`: `startOp`, `finishOp`, `failOp`, and a budget check (`BudgetExceededError`, ported from Sift's `Budget`) that sums `ops` plus running `sweep_chunks`. Every paid call in the codebase goes through it.
 - 1.6 Upload: resumable upload from the browser straight to Storage with the user's session, to a server-issued path `corpora/<id>/raw/<uuid>`, then `corpus/ingest.requested`. Server constants cap bytes and units per corpus.
 - 1.7 Inngest `corpus-ingest` with an `onFailure` handler that writes `sources.error` and `app_errors`. One step per source file, dispatching through a small loader registry:
@@ -224,7 +235,7 @@ A SQL view `findings_cost` gives corpus spend divided by corroborated findings, 
 
 #### Tasks
 - 2.1 `server/utils/jev.ts`: `decideUnit(state, questions)` using `experimental_decide`. 5 s timeout, `maxRetries: 0`, shuffled option order for choice questions, cost from `usage.inputTokens` times the price. Catch the SDK's `InvalidResponseDataError` ("highest-probability"), recover the answer from `err.data`, and estimate tokens so the meter does not undercount. Treat a 402 or `quota_for_entity_exceeded` (which the SDK may surface as an internal server error) as terminal. Model it on `project-vhr/server/utils/vhr/jev.ts`.
-- 2.2 `server/utils/pool.ts`: the adaptive pool from design decision 5, with a keep-alive HTTP agent (a function instance has 1,024 file descriptors shared across its concurrent requests), reporting observed rate and throttle count.
+- 2.2 `server/utils/pool.ts`: the paced pool from design decision 5 (2,700 calls a minute across UDL, 4 to 16 in flight, `GatewayRateLimitError` retry-after honoured), with a keep-alive HTTP agent (a function instance has 1,024 file descriptors shared across its concurrent requests), reporting observed rate and throttle count.
 - 2.3 `POST /api/sweeps/sample`: 200 units, run inline as an `ops` row of type `sample`, saved to `calibration_labels` with `label = null`. After a first pass gives probabilities, a second sample is stratified toward the threshold.
 - 2.4 Calibration: label endpoints, and precision, recall, accept and escalate counts from weighted labels with Wilson intervals. The sweep-builder mock has this maths client-side; move it to `shared/utils/calibration.ts` and test it.
 - 2.5 Inngest `sweep-run` (idempotency key: sweep id): check the budget, write `targets.parquet`, insert `sweep_chunks` rows of 2,000, fan out `sweep/chunk.requested`.
@@ -329,26 +340,29 @@ The three unmocked frames use standard Nuxt UI pieces (modal, file upload, progr
 ## Rough running costs
 
 - A boolean sweep over 1M units of about 600 tokens: about $25 of Jev, under $1 of compute. Enron should be $10 to $15 per pass.
-- Sprint 0 probes: under $1.
-- Platform: one Supabase project, Vercel functions, Inngest free tier (roughly 1,000 executions per million-unit sweep, to be confirmed in Sprint 0).
+- Sprint 0 probes: $0.135 of Jev.
+- Platform: one Supabase project, Vercel functions, Inngest free tier (about 500 executions per million-unit sweep at 2,000 units a chunk; measurement pending Inngest keys).
+- Time, not money, is the cost of the gateway's 3,000-per-minute Jev limit: about 3.2 hours per Enron pass, 6 hours per million units.
 
 ## Deferred
 
 - **OCR for scanned pages.** In-stack routes only: a vision model through the AI Gateway reading page images, or Tesseract in a Vercel Sandbox (the approach `pdf-corpus-investigator` uses locally). First thing after v1.
-- **Image units and image sweeps.** Vercel's docs say the gateway rejects images for Jev; Sprint 0.7 checks.
+- **Image units and image sweeps.** Sprint 0.7 found the gateway does pass PNG state to Jev (512×512 worked for about 1,000 tokens; 64×64 was rejected for its dimensions), so this is a scoping choice, not a platform block.
 - **Embeddings (rung 1).** Useful for "more like this" and pair blocking.
 - **Desktop app and local-first mode** (see "Future direction" above), DuckDB-WASM for small CSVs in the browser, a Python sandbox, PST files, teams and sharing, open sign-up with per-user spend ceilings.
 
 ## Decisions taken (2026-12-14)
 
-- **Storage:** Option A, fallback Option B. No hosted DuckDB.
+- **Storage:** Option A, confirmed by Sprint 0 with no Postgres text search; fallback Option B not needed. No hosted DuckDB.
+- **Agent SQL:** stays in the main Vercel project behind the SELECT-only guard (Sprint 0).
+- **Sweep chunk size:** 2,000 units (Sprint 0).
 - **No new vendors or accounts.**
 - **Scale test corpus:** Enron.
 - **New Supabase project:** approved; the executor creates it.
 - **Repo stays public.** Secrets and corpus data stay out of git.
-- **Jev rate limit:** not negotiated; measured in Sprint 0 and adapted to at run time.
+- **Jev rate limit:** not negotiated; measured in Sprint 0 at 3,000 requests a minute through the gateway and paced to at run time.
 
 ## Open questions
 
-1. Does the Supabase org's plan allow multi-GB files in Storage? Checked in Sprint 0.1; if not, large uploads are split client-side.
+1. ~~Does the Supabase org's plan allow multi-GB files?~~ Yes (Pro). The project's global upload limit is still the 50 MB default and Kyle raises it in Storage settings; the `lake` bucket is set to 10 GB.
 2. What happens on the Inngest free tier when the shared monthly executions run out? Unverified. Sprint 0 records usage; if a sweep-heavy month would get close, UDL's functions pause first.
