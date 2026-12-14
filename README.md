@@ -4,7 +4,7 @@ An investigator's workbench for very large piles of unstructured documents.
 
 An analyst with a data warehouse can ask a question, look at the answer and ask the next one, for cents each. UDL is an attempt to give an investigator the same loop over millions of emails, scans and photos: a small set of operators on a cost ladder, a price quoted before anything runs, and a decision model cheap enough to look at every document.
 
-**Status: Sprint 1 of the [implementation plan](internal_docs/20261214_working_v1/implementation_plan.md).** Sign-in, corpora, uploads, ingest into a Parquet lake and the Corpus screen are real. The investigation, sweep, evidence and ledger screens are still mocks.
+**Status: Sprint 3 of the [implementation plan](internal_docs/20261214_working_v1/implementation_plan.md).** Sign-in, uploads, ingest into a Parquet lake, sweeps with calibration, the ledger and the investigation loop (an agent that climbs the cost ladder, asks before spending, and saves cited leads) all run on real data. Embeddings, images and rung 3 reads are deferred. Not deployed yet.
 
 ## The idea
 
@@ -12,20 +12,20 @@ Treat the corpus as a table whose rows are units (a page, a message, a thread). 
 
 | Rung | What runs | Rough cost per 1M units |
 |---|---|---|
-| 0. Free | SQL over metadata and existing columns, regex | about $0 |
+| 0. Free | SQL over metadata and existing columns, regex | cents (priced by bytes scanned) |
 | 1. Embeddings | similarity search, clustering | paid once at ingest |
 | 2. Sweep | a decision model (Jev) answers a yes/no, choice or score question about every unit | about $42 for one question on 600-token units; about $49 for ten in one request |
 | 3. Read | a small LLM extracts structured facts from the survivors | dollars per thousand units |
 | 4. Investigate | an agent works a hypothesis over a small set and returns a cited finding | dollars per run |
 | 5. Human | the investigator reads and judges | their time |
 
-Three rules keep it honest: quote before running, sample before sweeping, and audit what each filter threw away.
+Three rules keep it honest: quote before running (each paid step is quoted; over the auto-run amount it waits for a click), sample before sweeping, and audit what each filter threw away.
 
 ## What's in this repo
 
 - [CONCEPT.md](CONCEPT.md): the full write-up. The cost ladder, where a decision model fits and where it fails, columns, units, comparing documents with each other, and where agents do and don't belong.
 - [The implementation plan](internal_docs/20261214_working_v1/implementation_plan.md): how this becomes a working app. Parquet files queried by DuckDB, Postgres for the control plane, Inngest for sweeps, on Vercel and Supabase.
-- A Nuxt app: the Corpus screen reads live data; the other four screens are mocks with hard-coded data from a fictional corpus.
+- A Nuxt app over live data: corpus, investigation, sweeps, evidence, findings and ledger screens.
 - [Architecture](internal_docs/architecture.md): the lake contract, tables and how ingest works.
 
 ## Screens
@@ -33,9 +33,10 @@ Three rules keep it honest: quote before running, sample before sweeping, and au
 | Route | Screen |
 |---|---|
 | `/` | Corpus: sources, ingest, unit tables, columns built so far |
-| `/investigation` | The workbench: a question, its plan as a priced funnel, results |
+| `/investigation` | The workbench: ask in English; each question is a cell with its plan as a priced funnel, approvals, result tables and saved leads |
 | `/sweeps/new` | Sweep builder: sample, label, pick a threshold, see the price |
-| `/evidence` | A unit in context, its conflicts and the findings it supports |
+| `/evidence/:unitId` | A unit in its thread or document, cited passages marked, its column values and the findings it supports |
+| `/findings` | Leads the agent saved; promote or refute them |
 | `/ledger` | Every operation and what it cost |
 
 ## Run it yourself
@@ -54,7 +55,7 @@ To load a big file without the browser (the Enron email set as JSON lines, or a 
 node --env-file=.env scripts/load-file.mjs --email you@example.com --file data/enron.jsonl --corpus Enron --mapping messages
 ```
 
-Synthetic fixtures from the `ragdag_playground` repo load the same way: `RAGDAG_DIR=../ragdag_playground npm run fixture:load -- --email you@example.com --fixture tropicana`.
+Synthetic fixtures from the `ragdag_playground` repo load the same way: `RAGDAG_DIR=../ragdag_playground npm run fixture:load -- --email you@example.com --fixture tropicana`. The Kennel Lane fixture (recall audits and a planted prompt injection) is generated in this repo: `--fixture kennel`.
 
 ## Built with
 

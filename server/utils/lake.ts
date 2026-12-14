@@ -277,6 +277,8 @@ export interface Manifest {
   key: string
   files: ManifestFile[]
   columns: { id: string, name: string, threshold: number | null, answer_type: string }[]
+  /** saved sets (sets/<id>.parquet), each a view named after the set */
+  sets?: { name: string, path: string }[]
 }
 
 let manifestLoader: ((corpusId: string) => Promise<Manifest>) | null = null
@@ -288,20 +290,23 @@ export function setManifestLoaderForTests(fn: ((corpusId: string) => Promise<Man
 async function loadManifest(corpusId: string): Promise<Manifest> {
   if (manifestLoader) return manifestLoader(corpusId)
   const sb = serviceClient()
-  const [files, cols] = await Promise.all([
+  const [files, cols, sets] = await Promise.all([
     sb.from('lake_files').select('id, dataset, column_id, path, created_at').eq('corpus_id', corpusId).order('path'),
-    sb.from('columns').select('id, name, threshold, answer_type, status').eq('corpus_id', corpusId).eq('status', 'built')
+    sb.from('columns').select('id, name, threshold, answer_type, status').eq('corpus_id', corpusId).eq('status', 'built'),
+    sb.from('sets').select('id, name, path').eq('corpus_id', corpusId).not('name', 'is', null).order('created_at')
   ])
   if (files.error) throw new LakeError('could not read the lake manifest', 'CONFIG')
   if (cols.error) throw new LakeError('could not read columns', 'CONFIG')
+  if (sets.error) throw new LakeError('could not read sets', 'CONFIG')
   const list = files.data ?? []
   const columns = (cols.data ?? []).filter(c => IDENTIFIER_RE.test(c.name))
-  const key = `${list.length}|${list.map(f => f.id).sort().join(',').length}|${list.reduce((m, f) => (f.created_at > m ? f.created_at : m), '')}|${columns.map(c => `${c.id}:${c.threshold}`).join(',')}`
-  return { key, files: list, columns }
+  const setList = (sets.data ?? []).filter(x => x.name && IDENTIFIER_RE.test(x.name)).map(x => ({ name: x.name!, path: x.path }))
+  const key = `${list.length}|${list.map(f => f.id).sort().join(',').length}|${list.reduce((m, f) => (f.created_at > m ? f.created_at : m), '')}|${columns.map(c => `${c.id}:${c.threshold}`).join(',')}|${setList.map(x => x.name).join(',')}`
+  return { key, files: list, columns, sets: setList }
 }
 
 /** SQL for the views a query session sees. Exported for tests. */
-export function viewStatements(corpusId: string, manifest: Pick<Manifest, 'files' | 'columns'>): string[] {
+export function viewStatements(corpusId: string, manifest: Pick<Manifest, 'files' | 'columns' | 'sets'>): string[] {
   const uri = (key: string) => quoteLiteral(lakeRoot() + key)
   const byDataset = new Map<string, string[]>()
   for (const f of manifest.files) {
@@ -330,6 +335,10 @@ export function viewStatements(corpusId: string, manifest: Pick<Manifest, 'files
     const name = k.slice('table:'.length)
     if (!IDENTIFIER_RE.test(name) || ['units', 'messages', 'threads', 'pages', 'documents', 'rows'].includes(name)) continue
     out.push(`CREATE OR REPLACE VIEW ${quoteIdentifier(name)} AS SELECT * FROM read_parquet(${list(paths)}, union_by_name = true)`)
+  }
+  for (const set of manifest.sets ?? []) {
+    if (!set.path.startsWith(objectKey(corpusId)) || !/^set_[a-z0-9_]{1,59}$/.test(set.name)) continue
+    out.push(`CREATE OR REPLACE VIEW ${quoteIdentifier(set.name)} AS SELECT unit_id FROM read_parquet(${uri(set.path)})`)
   }
   return out
 }
@@ -417,6 +426,50 @@ export async function query(corpusId: string, sql: string, opts: { maxRows?: num
     }
     c.closeSync()
     release()
+  }
+}
+
+/**
+ * Save the distinct unit ids an agent or investigator SELECT returns as
+ * sets/<rel>.parquet. The same guard as query(): the statement must be exactly
+ * one prepared SELECT with a unit_id column. It runs in a fresh locked instance
+ * that may write inside the corpus prefix (sets are written once, never
+ * rewritten), with the same views a query session sees.
+ */
+export async function saveSet(corpusId: string, sql: string, rel: string, opts: { timeoutMs?: number } = {}): Promise<{ path: string, rows: number }> {
+  if (!/^sets\/[0-9a-f-]{36}\.parquet$/.test(rel)) throw new LakeError('invalid set path', 'CONFIG')
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  const inst = await openLocked(corpusId, 'ingest')
+  const c = await inst.db.connect()
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    c.interrupt()
+  }, timeoutMs)
+  try {
+    await ensureViews(c, inst)
+    const inner = stripTrailing(sql)
+    const check = await guardSelect(c, inner)
+    check.destroySync()
+    const ids = await guardSelect(c, `SELECT DISTINCT CAST(unit_id AS BIGINT) AS unit_id FROM (\n${inner}\n) AS q WHERE unit_id IS NOT NULL ORDER BY 1`)
+    ids.destroySync()
+    const file = lakeUri(corpusId, rel)
+    if (isLocalLake()) mkdirSync(dirname(file), { recursive: true })
+    await exec(c, `COPY (SELECT DISTINCT CAST(unit_id AS BIGINT) AS unit_id FROM (\n${inner}\n) AS q WHERE unit_id IS NOT NULL ORDER BY 1) TO ${quoteLiteral(file)} (FORMAT parquet, COMPRESSION zstd)`)
+    const n = await rows<{ n: string }>(c, `SELECT count(*) AS n FROM read_parquet(${quoteLiteral(file)})`)
+    return { path: keyFromUri(file), rows: Number(n[0]?.n ?? 0) }
+  } catch (err) {
+    if (err instanceof LakeError) throw err
+    if (timedOut) throw new LakeError(`query interrupted after ${timeoutMs} ms`, 'TIMEOUT')
+    throw new LakeError(redactSecrets(String((err as Error).message)).slice(0, 1000), 'QUERY')
+  } finally {
+    clearTimeout(timer)
+    try {
+      c.closeSync()
+    } catch {
+      // ignore
+    }
+    closeInstance(inst)
   }
 }
 

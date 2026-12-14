@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
-import type { Rung } from '~/utils/mock'
+import type { Rung } from '~/utils/rungs'
 
 useHead({ title: 'Ledger' })
 

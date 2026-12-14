@@ -112,7 +112,7 @@ export interface Sweep {
   finished_at: string | null
 }
 
-export type OpKind = 'ingest' | 'sql' | 'sample' | 'sweep' | 'audit' | 'investigate' | 'agent_turn'
+export type OpKind = 'ingest' | 'sql' | 'sample' | 'sweep' | 'audit' | 'investigate' | 'agent_turn' | 'read' | 'finding'
 export type OpStatus = 'awaiting_approval' | 'running' | 'done' | 'error' | 'declined' | 'cancelled'
 export type ActorKind = 'user' | 'agent' | 'subagent' | 'system'
 
@@ -122,9 +122,11 @@ export interface OpArgsMap {
   sql: { sql: string, max_rows: number, save_set?: boolean }
   sample: { column_ids: string[], unit_kind: UnitKind, n: number, target_set_id: string | null, stratified?: boolean }
   sweep: { sweep_id: string, column_ids: string[], unit_kind: UnitKind, target_set_id: string | null }
-  audit: { discard_set_id: string, column_id: string, n: number }
+  audit: { kept_set_id: string, population_set_id: string | null, unit_kind: UnitKind, column_id: string, n: number }
   investigate: { set_id: string, question: string, max_steps: number, cost_cap_usd: number }
   agent_turn: { chat_id: string, message_id: string, model: string }
+  read: { unit_ids: number[] }
+  finding: { finding_id: string, citations: number }
 }
 
 export interface Op<K extends OpKind = OpKind> {
@@ -169,10 +171,46 @@ export interface Finding {
   body: string | null
   status: FindingStatus
   owner_id: string | null
+  origin: 'agent' | 'subagent' | 'user'
+  confidence: number | null
   op_ids: string[]
   citations: FindingCitation[]
   promoted_at: string | null
   created_at: string
+}
+
+/** A saved unit-id list; `name` is also its query view (set_<hex>). */
+export interface UnitSet {
+  id: string
+  name: string
+  unit_kind: UnitKind
+  units: number
+  defining_op_id: string | null
+  created_at: string
+}
+
+/** An ops row as the investigation screen shows it, keyed to a tool call. */
+export interface ChatOp {
+  id: string
+  op: OpKind
+  status: OpStatus
+  rung: Rung | null
+  message_id: string | null
+  tool_call_id: string | null
+  est_cost_usd: number
+  cost_usd: number
+  saved_usd: number
+  cache_hit: boolean
+  units_in: number | null
+  units_out: number | null
+  input_tokens: number
+  output_tokens: number
+  bytes_scanned: number
+  sweep_id: string | null
+  audit: unknown
+  error: string | null
+  created_at: string
+  finished_at: string | null
 }
 
 /** What the Corpus screen reads (GET /api/corpora/:id). */

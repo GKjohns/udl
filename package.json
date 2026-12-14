@@ -16,11 +16,14 @@
     "fixture:load": "node --env-file=.env --experimental-strip-types evals/load-fixture.ts"
   },
   "dependencies": {
+    "@ai-sdk/vue": "^4.0.195",
+    "@comark/nuxt": "^0.6.2",
     "@duckdb/node-api": "^2.0.1-r.1",
     "@iconify-json/lucide": "^1.2.165",
     "@iconify-json/simple-icons": "^1.2.106",
     "@nuxt/ui": "^4.13.2",
     "@nuxtjs/supabase": "^2.1.0",
+    "@shikijs/langs": "^4.6.1",
     "@supabase/supabase-js": "^2.120.0",
     "ai": "^7.1.5",
     "fflate": "^0.8.4",
@@ -28,6 +31,7 @@
     "inngest": "^4.27.0",
     "mailparser": "^3.15.5",
     "nuxt": "^4.7.1",
+    "shiki": "^4.6.1",
     "tailwindcss": "^4.3.5",
     "tus-js-client": "^4.3.1",
     "unpdf": "^3.1.0",

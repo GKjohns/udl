@@ -24,14 +24,16 @@ import { UNIT_KINDS } from '../../shared/types/udl'
 import { IDENTIFIER_RE, quoteLiteral } from '../../shared/utils/identifiers'
 import { estimateSweepCostUsd } from '../../shared/utils/pricing'
 import { calibrationReadout } from '../../shared/utils/calibration'
+import { auditMissRate, type AuditResult } from '../../shared/utils/audit'
 import { decideUnit, costUsd, estimateJevTokens, unitState, JevQuotaError, type JevAnswer, type JevQuestion } from '../utils/jev'
 import { CHUNK_PER_MINUTE, runPaced } from '../utils/pool'
 import { objectKey, query, withIngestSession } from '../utils/lake'
-import { BudgetExceededError, cancelOp, checkBudget, failOp, finishOp, startOp } from '../utils/ops'
+import { attachAudit, BudgetExceededError, cancelOp, checkBudget, failOp, finishOp, startOp } from '../utils/ops'
 import { serviceClient } from '../utils/supabase'
 import { removePrefix } from '../utils/storage'
 import { MODELS } from '../utils/aiModels'
 import { redactSecrets } from '../utils/errorCapture'
+import { invalidateProfile } from '../utils/corpus-profile'
 
 export const SAMPLE_SIZE = 200
 export const CHUNK_SIZE = 2_000
@@ -123,6 +125,14 @@ export interface SampleInput {
   columnId?: string
   n?: number
   actorKind?: 'user' | 'agent'
+  /** draw the sample from a saved set instead of the whole corpus */
+  setId?: string | null
+  /** ledger links when the agent asks */
+  chatId?: string | null
+  messageId?: string | null
+  toolCallId?: string | null
+  /** an ops row already open for this sample (an approved agent step) */
+  opId?: string | null
 }
 
 export interface SampleItem {
@@ -169,6 +179,13 @@ async function resolveColumn(input: SampleInput): Promise<ColumnRow> {
 
 type UnitRow = { unit_id: number | string, kind: string, title: string | null, author: string | null, recipients: string[] | null, ts: string | null, text: string | null, token_est: number | string, preview?: string | null }
 
+/** A saved set of this corpus, by id. */
+export async function loadSet(corpusId: string, setId: string): Promise<{ id: string, name: string, unit_kind: UnitKind, units: number, path: string, defining_op_id: string | null }> {
+  const { data } = await serviceClient().from('sets').select('id, name, unit_kind, units, path, defining_op_id').eq('id', setId).eq('corpus_id', corpusId).maybeSingle()
+  if (!data || !data.name) throw new SweepRefused('Set not found.', 404)
+  return { ...data, name: data.name, unit_kind: data.unit_kind as UnitKind, units: Number(data.units) }
+}
+
 export async function runSample(input: SampleInput): Promise<{ columnId: string, opId: string | null, costUsd: number, drawn: number, failed: number, reused: boolean }> {
   const sb = serviceClient()
   const column = await resolveColumn(input)
@@ -177,22 +194,26 @@ export async function runSample(input: SampleInput): Promise<{ columnId: string,
   const { data: existing } = await sb.from('calibration_labels').select('unit_id, draw').eq('column_id', column.id)
   // The same question asked again: its sample (and any column) is reused, at no cost.
   if (!input.columnId && existing?.length) return { columnId: column.id, opId: null, costUsd: 0, drawn: 0, failed: 0, reused: true }
+  const set = input.setId ? await loadSet(input.corpusId, input.setId) : null
+  if (set && set.unit_kind !== kind) throw new SweepRefused(`Set ${set.name} holds ${set.unit_kind} units; this question is asked of ${kind} units.`, 400)
   const taken = (existing ?? []).map(r => Number(r.unit_id))
   const draw = (existing ?? []).reduce((m, r) => Math.max(m, r.draw), 0) + 1
   const seed = Math.floor(Math.random() * 1e9)
-  const exclude = taken.length ? `WHERE unit_id NOT IN (${taken.join(',')})` : ''
-  const ids = await query(input.corpusId, `SELECT unit_id FROM ${VIEW[kind]} ${exclude} ORDER BY hash(unit_id + ${seed}) LIMIT ${n}`, { maxRows: n, timeoutMs: 30_000 })
+  const where = [taken.length ? `unit_id NOT IN (${taken.join(',')})` : '', set ? `unit_id IN (SELECT unit_id FROM "${set.name}")` : ''].filter(Boolean)
+  const ids = await query(input.corpusId, `SELECT unit_id FROM ${VIEW[kind]} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY hash(unit_id + ${seed}) LIMIT ${n}`, { maxRows: n, timeoutMs: 30_000 })
   const unitIds = ids.rows.map(r => Number(r.unit_id))
   if (!unitIds.length) throw new SweepRefused(taken.length ? 'Every unit of this kind is already in the sample.' : `This corpus has no ${kind} units.`)
   const units = (await query(input.corpusId, `SELECT unit_id, kind, title, author, recipients, CAST(ts AS VARCHAR) AS ts, text, token_est FROM units WHERE unit_id IN (${unitIds.join(',')})`, { maxRows: n, timeoutMs: 30_000 })).rows as UnitRow[]
 
   const question = columnQuestion(column)
   const estTokens = units.reduce((s, u) => s + estimateJevTokens(unitState(u), 1), 0)
-  const opId = await startOp({
+  const sampleArgs = { column_ids: [column.id], unit_kind: kind, n: units.length, target_set_id: set?.id ?? null, stratified: draw > 1 }
+  const opId = input.opId ?? await startOp({
     corpusId: input.corpusId, op: 'sample', actorKind: input.actorKind ?? 'user', actor: input.userId, rung: 2, unitKind: kind,
     model: MODELS.jev, unitsIn: units.length, estUnitsOut: units.length, estCostUsd: costUsd(estTokens, units.length),
-    args: { column_ids: [column.id], unit_kind: kind, n: units.length, target_set_id: null, stratified: draw > 1 }
+    args: sampleArgs, chatId: input.chatId, messageId: input.messageId, toolCallId: input.toolCallId
   })
+  if (input.opId) await sb.from('ops').update({ args: sampleArgs as never, units_in: units.length, model: MODELS.jev, unit_kind: kind }).eq('id', input.opId)
   let tokens = 0
   let requests = 0
   let modelVersion: string = MODELS.jev
@@ -248,16 +269,17 @@ export interface TargetEstimate {
   costUsd: number
 }
 
-export async function estimateTargets(corpusId: string, column: ColumnRow): Promise<TargetEstimate> {
+export async function estimateTargets(corpusId: string, column: ColumnRow, setName?: string | null): Promise<TargetEstimate> {
   const kind = column.unit_kind as UnitKind
-  const all = await query(corpusId, `SELECT count(*) AS n, coalesce(avg(token_est), 0) AS t FROM ${VIEW[kind]}`, { timeoutMs: 30_000 })
+  const inSet = setName ? ` AND unit_id IN (SELECT unit_id FROM "${setName}")` : ''
+  const all = await query(corpusId, `SELECT count(*) AS n, coalesce(avg(token_est), 0) AS t FROM ${VIEW[kind]} WHERE true${inSet}`, { timeoutMs: 30_000 })
   const population = Number(all.rows[0]?.n ?? 0)
   let targets = population
   let meanTokens = Number(all.rows[0]?.t ?? 0)
   const covered = await lakePaths(corpusId, { columnId: column.id })
   if (covered.length && column.status === 'built') {
     const view = `col_${column.name}`.slice(0, 63)
-    const left = await query(corpusId, `SELECT count(*) AS n, coalesce(avg(token_est), 0) AS t FROM ${VIEW[kind]} WHERE unit_id NOT IN (SELECT unit_id FROM "${view}")`, { timeoutMs: 30_000 })
+    const left = await query(corpusId, `SELECT count(*) AS n, coalesce(avg(token_est), 0) AS t FROM ${VIEW[kind]} WHERE unit_id NOT IN (SELECT unit_id FROM "${view}")${inSet}`, { timeoutMs: 30_000 })
     targets = Number(left.rows[0]?.n ?? 0)
     meanTokens = Number(left.rows[0]?.t ?? 0)
   }
@@ -299,6 +321,7 @@ export async function saveThreshold(corpusId: string, columnId: string, threshol
     calibration_n: r.labelled
   }).eq('id', columnId).eq('corpus_id', corpusId)
   if (error) throw new Error(error.message)
+  await invalidateProfile(corpusId)
   return r
 }
 
@@ -310,28 +333,56 @@ export type StartResult
   = | { cached: true, sweepId: string, opId: string, savedUsd: number }
     | { cached: false, sweepId: string, opId: string, estimate: TargetEstimate }
 
-export async function startSweep(input: { corpusId: string, userId: string, columnId: string, actorKind?: 'user' | 'agent', test?: SweepTestOptions }): Promise<StartResult> {
+export interface StartSweepInput {
+  corpusId: string
+  userId: string
+  columnId: string
+  actorKind?: 'user' | 'agent'
+  test?: SweepTestOptions
+  /** sweep only the units of a saved set */
+  setId?: string | null
+  /** an ops row already open for this sweep (an approved agent step); otherwise one is started */
+  opId?: string | null
+  chatId?: string | null
+  messageId?: string | null
+  toolCallId?: string | null
+}
+
+/** What a sweep of this column (over this set) would cost now. Free: DuckDB only. */
+export async function quoteSweep(corpusId: string, columnId: string, setId?: string | null): Promise<TargetEstimate & { columnName: string, unitKind: UnitKind, sampled: number }> {
+  const column = await loadColumn(corpusId, columnId)
+  const set = setId ? await loadSet(corpusId, setId) : null
+  const { count } = await serviceClient().from('calibration_labels').select('unit_id', { count: 'exact', head: true }).eq('column_id', column.id)
+  const est = await estimateTargets(corpusId, column, set?.name)
+  return { ...est, columnName: column.name, unitKind: column.unit_kind as UnitKind, sampled: count ?? 0 }
+}
+
+export async function startSweep(input: StartSweepInput): Promise<StartResult> {
   const sb = serviceClient()
   const column = await loadColumn(input.corpusId, input.columnId)
   if (column.origin !== 'sweep') throw new SweepRefused('Ingest columns are built at ingest.')
   const { count } = await sb.from('calibration_labels').select('unit_id', { count: 'exact', head: true }).eq('column_id', column.id)
   if (!count) throw new SweepRefused('Sample this question first: a full sweep cannot start without a sample.')
   const kind = column.unit_kind as UnitKind
-  const est = await estimateTargets(input.corpusId, column)
+  const set = input.setId ? await loadSet(input.corpusId, input.setId) : null
+  if (set && set.unit_kind !== kind) throw new SweepRefused(`Set ${set.name} holds ${set.unit_kind} units; column ${column.name} is asked of ${kind} units.`, 400)
+  const est = await estimateTargets(input.corpusId, column, set?.name)
+  const links = { chatId: input.chatId, messageId: input.messageId, toolCallId: input.toolCallId }
+  const args = (sweepId: string) => ({ sweep_id: sweepId, column_ids: [column.id], unit_kind: kind, target_set_id: set?.id ?? null })
 
   if (est.targets === 0) {
     // Every unit already has a value for this question and model: free, and said so.
     const { data: sweep, error } = await sb.from('sweeps').insert({
       corpus_id: input.corpusId, column_ids: [column.id], unit_kind: kind, status: 'done', units_total: 0, est_cost_usd: 0,
-      created_by: input.userId, started_at: new Date().toISOString(), finished_at: new Date().toISOString()
+      created_by: input.userId, target_set_id: set?.id ?? null, started_at: new Date().toISOString(), finished_at: new Date().toISOString()
     }).select('id').single()
     if (error) throw new SweepRefused(error.code === '23505' ? 'A sweep is already running on this corpus.' : error.message)
     const saved = Number(column.cost_usd)
-    const opId = await startOp({
+    const opId = input.opId ?? await startOp({
       corpusId: input.corpusId, op: 'sweep', actorKind: input.actorKind ?? 'user', actor: input.userId, rung: 2, unitKind: kind,
-      model: MODELS.jev, modelVersion: column.model_version, unitsIn: 0, estCostUsd: 0, sweepId: sweep.id,
-      args: { sweep_id: sweep.id, column_ids: [column.id], unit_kind: kind, target_set_id: null }
+      model: MODELS.jev, modelVersion: column.model_version, unitsIn: 0, estCostUsd: 0, sweepId: sweep.id, args: args(sweep.id), ...links
     })
+    if (input.opId) await sb.from('ops').update({ sweep_id: sweep.id, args: args(sweep.id) as never }).eq('id', input.opId)
     await finishOp(opId, { costUsd: 0, savedUsd: saved, cacheHit: true, unitsOut: Number(column.coverage_units) })
     await sb.from('sweeps').update({ op_id: opId }).eq('id', sweep.id)
     return { cached: true, sweepId: sweep.id, opId, savedUsd: saved }
@@ -341,16 +392,21 @@ export async function startSweep(input: { corpusId: string, userId: string, colu
   const chunkSize = input.test?.chunkSize && testOptionsAllowed() ? Math.max(1, Math.min(10_000, Math.floor(input.test.chunkSize))) : CHUNK_SIZE
   const { data: sweep, error } = await sb.from('sweeps').insert({
     corpus_id: input.corpusId, column_ids: [column.id], unit_kind: kind, status: 'queued', units_total: est.targets,
-    est_cost_usd: est.costUsd, created_by: input.userId, chunk_size: chunkSize, mean_tokens: est.meanTokens
+    est_cost_usd: est.costUsd, created_by: input.userId, chunk_size: chunkSize, mean_tokens: est.meanTokens, target_set_id: set?.id ?? null
   }).select('id').single()
   if (error) throw new SweepRefused(error.code === '23505' ? 'A sweep is already running on this corpus. Wait for it or cancel it first.' : error.message)
   let opId: string
   try {
-    opId = await startOp({
-      corpusId: input.corpusId, op: 'sweep', actorKind: input.actorKind ?? 'user', actor: input.userId, rung: 2, unitKind: kind,
-      model: MODELS.jev, modelVersion: column.model_version, unitsIn: est.targets, estUnitsOut: est.targets, estCostUsd: est.costUsd, sweepId: sweep.id,
-      args: { sweep_id: sweep.id, column_ids: [column.id], unit_kind: kind, target_set_id: null }
-    })
+    if (input.opId) {
+      opId = input.opId
+      await sb.from('ops').update({ sweep_id: sweep.id, args: args(sweep.id) as never, units_in: est.targets, est_units_out: est.targets, est_cost_usd: est.costUsd, model: MODELS.jev, model_version: column.model_version, unit_kind: kind }).eq('id', opId)
+    } else {
+      opId = await startOp({
+        corpusId: input.corpusId, op: 'sweep', actorKind: input.actorKind ?? 'user', actor: input.userId, rung: 2, unitKind: kind,
+        model: MODELS.jev, modelVersion: column.model_version, unitsIn: est.targets, estUnitsOut: est.targets, estCostUsd: est.costUsd, sweepId: sweep.id,
+        args: args(sweep.id), ...links
+      })
+    }
   } catch (err) {
     await sb.from('sweeps').delete().eq('id', sweep.id)
     throw err
@@ -367,6 +423,7 @@ export async function startSweep(input: { corpusId: string, userId: string, colu
 type SweepRow = {
   id: string
   corpus_id: string
+  target_set_id: string | null
   column_ids: string[]
   unit_kind: string
   status: string
@@ -403,6 +460,7 @@ export async function prepareSweep(sweepId: string, userId: string): Promise<{ c
   const unitFiles = await lakePaths(corpusId, { dataset: `units:${sweep.unit_kind}` })
   if (!unitFiles.length) throw new SweepRefused('no units of this kind')
   const coveredBy = await Promise.all(sweep.column_ids.map(id => lakePaths(corpusId, { columnId: id })))
+  const setPath = sweep.target_set_id ? (await loadSet(corpusId, sweep.target_set_id)).path : null
   const targetsRel = `_staging/${sweepId}/targets.parquet`
   const stats = await withIngestSession(corpusId, async (s) => {
     const list = (paths: string[]) => `[${paths.map(p => quoteLiteral(s.uri(rel(corpusId, p)))).join(', ')}]`
@@ -410,7 +468,8 @@ export async function prepareSweep(sweepId: string, userId: string): Promise<{ c
     const covered = coveredBy.every(p => p.length)
       ? coveredBy.map(p => `SELECT unit_id FROM read_parquet(${list(p)})`).join(' INTERSECT ')
       : null
-    const where = covered ? `WHERE unit_id NOT IN (${covered})` : ''
+    const conds = [covered ? `unit_id NOT IN (${covered})` : '', setPath ? `unit_id IN (SELECT unit_id FROM read_parquet(${list([setPath])}))` : ''].filter(Boolean)
+    const where = conds.length ? `WHERE ${conds.join(' AND ')}` : ''
     await s.writeParquetFile(`SELECT (row_number() OVER (ORDER BY unit_id) - 1)::BIGINT AS row_no, unit_id, token_est FROM read_parquet(${list(unitFiles)}) ${where} ORDER BY unit_id`, targetsRel, { rowGroupSize: 16_000 })
     const r = await s.all<{ n: string, t: number | null }>(`SELECT count(*) AS n, avg(token_est) AS t FROM read_parquet(${quoteLiteral(s.uri(targetsRel))})`)
     return { n: Number(r[0]?.n ?? 0), meanTokens: Number(r[0]?.t ?? 0) }
@@ -732,6 +791,7 @@ export async function finalizeSweep(sweepId: string): Promise<{ status: string, 
   await sb.from('sweeps').update({ status: 'done', finished_at: new Date().toISOString(), observed_rps: +(unitsDone / seconds).toFixed(2), throttle_count: throttles }).eq('id', sweepId)
   if (sweep.op_id) await finishOp(sweep.op_id, { costUsd: cost, inputTokens: tokens, unitsOut: rows, audit: { failed_units: failedUnits, failed_chunks: failedChunks, throttles } })
   await removePrefix(objectKey(corpusId, `_staging/${sweepId}`)).catch(() => 0)
+  await invalidateProfile(corpusId)
   return { status: 'done', rows }
 }
 
@@ -793,5 +853,148 @@ export async function sweepProgress(corpusId: string, sweepId: string): Promise<
     rps: rps == null ? null : +rps.toFixed(2),
     etaSeconds: OPEN_SWEEP.includes(sweep.status) && rps ? Math.round(left / rps) : null,
     op: opRow ? { ...opRow, cost_usd: Number(opRow.cost_usd), est_cost_usd: Number(opRow.est_cost_usd), saved_usd: Number(opRow.saved_usd) } : null
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Recall audit (plan task 3.3): ask the next question of what a step discarded
+// ---------------------------------------------------------------------------
+
+export const AUDIT_SAMPLE = 400
+
+export interface AuditInput {
+  corpusId: string
+  userId: string
+  /** the set the narrowing step kept */
+  keptSetId: string
+  /** what the step narrowed from; the whole unit kind when absent */
+  populationSetId?: string | null
+  /** the question (a sampled or built column) the step's survivors go on to */
+  columnId: string
+  n?: number
+  actorKind?: 'user' | 'agent'
+  opId?: string | null
+  chatId?: string | null
+  messageId?: string | null
+  toolCallId?: string | null
+}
+
+export interface AuditPlan {
+  kind: UnitKind
+  keptName: string
+  populationName: string | null
+  discardUnits: number
+  keptUnits: number
+  /** how many units would be sent to Jev */
+  askDiscard: number
+  askKept: number
+  keptFromColumn: boolean
+  estCostUsd: number
+}
+
+async function auditScope(input: AuditInput) {
+  const column = await loadColumn(input.corpusId, input.columnId)
+  const kind = column.unit_kind as UnitKind
+  const kept = await loadSet(input.corpusId, input.keptSetId)
+  if (kept.unit_kind !== kind) throw new SweepRefused(`Set ${kept.name} holds ${kept.unit_kind} units; column ${column.name} is asked of ${kind} units.`, 400)
+  const pop = input.populationSetId ? await loadSet(input.corpusId, input.populationSetId) : null
+  const popWhere = pop ? `unit_id IN (SELECT unit_id FROM "${pop.name}")` : 'true'
+  const discardWhere = `${popWhere} AND unit_id NOT IN (SELECT unit_id FROM "${kept.name}")`
+  const keptWhere = `${popWhere} AND unit_id IN (SELECT unit_id FROM "${kept.name}")`
+  return { column, kind, kept, pop, discardWhere, keptWhere }
+}
+
+/** Free: how big each side is and what asking would cost. */
+export async function planAudit(input: AuditInput): Promise<AuditPlan> {
+  const { column, kind, kept, pop, discardWhere, keptWhere } = await auditScope(input)
+  const n = Math.min(Math.max(1, input.n ?? AUDIT_SAMPLE), AUDIT_SAMPLE)
+  const sizes = await query(input.corpusId, `SELECT (SELECT count(*) FROM ${VIEW[kind]} WHERE ${discardWhere}) AS d, (SELECT avg(token_est) FROM ${VIEW[kind]} WHERE ${discardWhere}) AS dt, (SELECT count(*) FROM ${VIEW[kind]} WHERE ${keptWhere}) AS k, (SELECT avg(token_est) FROM ${VIEW[kind]} WHERE ${keptWhere}) AS kt`, { timeoutMs: 30_000 })
+  const r = sizes.rows[0] ?? {}
+  const D = Number(r.d ?? 0)
+  const K = Number(r.k ?? 0)
+  let keptFromColumn = false
+  if (column.status === 'built') {
+    const cov = await query(input.corpusId, `SELECT count(*) AS n FROM "${`col_${column.name}`.slice(0, 63)}" WHERE unit_id IN (SELECT unit_id FROM "${kept.name}")`, { timeoutMs: 30_000 })
+    keptFromColumn = Number(cov.rows[0]?.n ?? 0) >= K && K > 0
+  }
+  const askDiscard = Math.min(n, D)
+  const askKept = keptFromColumn ? 0 : Math.min(n, K)
+  const estCostUsd = estimateSweepCostUsd({ units: askDiscard, meanUnitTokens: Number(r.dt ?? 0) }) + estimateSweepCostUsd({ units: askKept, meanUnitTokens: Number(r.kt ?? 0) })
+  return { kind, keptName: kept.name, populationName: pop?.name ?? null, discardUnits: D, keptUnits: K, askDiscard, askKept, keptFromColumn, estCostUsd }
+}
+
+export async function runAudit(input: AuditInput): Promise<AuditResult & { opId: string, costUsd: number, plan: AuditPlan, columnName: string, threshold: number, discardExamples: number[] }> {
+  const { column, kind, kept, pop, discardWhere, keptWhere } = await auditScope(input)
+  const plan = await planAudit(input)
+  const threshold = column.threshold == null ? 0.5 : Number(column.threshold)
+  const seed = Math.floor(Math.random() * 1e9)
+  const pick = async (where: string, n: number) => n <= 0
+    ? []
+    : (await query(input.corpusId, `SELECT unit_id, kind, title, author, recipients, CAST(ts AS VARCHAR) AS ts, text FROM ${VIEW[kind]} WHERE ${where} ORDER BY hash(unit_id + ${seed}) LIMIT ${n}`, { maxRows: n, timeoutMs: 30_000 })).rows as UnitRow[]
+  const discardUnits = await pick(discardWhere, plan.askDiscard)
+  const keptUnits = await pick(keptWhere, plan.askKept)
+  const opArgs = { kept_set_id: kept.id, population_set_id: pop?.id ?? null, unit_kind: kind, column_id: column.id, n: plan.askDiscard + plan.askKept }
+  const opId = input.opId ?? await startOp({
+    corpusId: input.corpusId, op: 'audit', actorKind: input.actorKind ?? 'user', actor: input.userId, rung: 2, unitKind: kind, model: MODELS.jev,
+    unitsIn: discardUnits.length + keptUnits.length, estCostUsd: plan.estCostUsd, args: opArgs,
+    chatId: input.chatId, messageId: input.messageId, toolCallId: input.toolCallId
+  })
+  if (input.opId) await serviceClient().from('ops').update({ args: opArgs as never, units_in: discardUnits.length + keptUnits.length, model: MODELS.jev, unit_kind: kind }).eq('id', input.opId)
+  let tokens = 0
+  let requests = 0
+  try {
+    const question = { q: columnQuestion(column) }
+    const all = [...discardUnits, ...keptUnits]
+    const res = await runPaced(all, async (u) => {
+      const r = await decideUnit(unitState(u), question)
+      tokens += r.inputTokens
+      requests++
+      return r
+    }, { perMinute: CHUNK_PER_MINUTE, maxInFlight: 16 })
+    const hit = (i: number) => {
+      const o = res.outcomes[i]
+      if (!o?.ok) return null
+      const p = answerP(o.value.answers.q)
+      return p == null ? null : p >= threshold
+    }
+    let dHits = 0
+    let dAsked = 0
+    const discardExamples: number[] = []
+    discardUnits.forEach((u, i) => {
+      const h = hit(i)
+      if (h == null) return
+      dAsked++
+      if (h) {
+        dHits++
+        if (discardExamples.length < 10) discardExamples.push(Number(u.unit_id))
+      }
+    })
+    let kHits = 0
+    let kAsked = 0
+    if (plan.keptFromColumn) {
+      const r = await query(input.corpusId, `SELECT count(*) AS n, count(*) FILTER (WHERE p >= ${threshold}) AS h FROM "${`col_${column.name}`.slice(0, 63)}" WHERE unit_id IN (SELECT unit_id FROM "${kept.name}")`, { timeoutMs: 30_000 })
+      kAsked = Number(r.rows[0]?.n ?? 0)
+      kHits = Number(r.rows[0]?.h ?? 0)
+    } else {
+      keptUnits.forEach((_, j) => {
+        const h = hit(discardUnits.length + j)
+        if (h == null) return
+        kAsked++
+        if (h) kHits++
+      })
+    }
+    // Population counts scale the asked share back up to each side.
+    const result = auditMissRate(
+      { units: plan.discardUnits, asked: dAsked, hits: dHits },
+      { units: plan.keptUnits, asked: kAsked, hits: kHits }
+    )
+    const cost = costUsd(tokens, requests)
+    const audit = { column: column.name, threshold, kept_set: kept.name, population_set: pop?.name ?? null, ...result, kept_from_column: plan.keptFromColumn, audit_op_id: opId, cost_usd: cost }
+    await finishOp(opId, { costUsd: cost, inputTokens: tokens, unitsOut: dHits + kHits, audit })
+    if (kept.defining_op_id) await attachAudit(kept.defining_op_id, audit)
+    return { ...result, opId, costUsd: cost, plan, columnName: column.name, threshold, discardExamples }
+  } catch (err) {
+    await failOp(opId, err, { costUsd: costUsd(tokens, requests), inputTokens: tokens })
+    throw err
   }
 }

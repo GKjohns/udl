@@ -43,7 +43,7 @@ Every operator belongs to a rung. The planner's job is to answer the question us
 
 | Rung | What runs | Good for | Rough cost per 1M units |
 |---|---|---|---|
-| 0. Free | SQL over metadata and existing columns, regex, lexical search | dates, senders, file types, exact names, Bates numbers, anything already labelled | $0 |
+| 0. Free | SQL over metadata and existing columns, regex, lexical search | dates, senders, file types, exact names, Bates numbers, anything already labelled | cents: priced by bytes scanned, with a daily scan ceiling per corpus |
 | 1. Embeddings | vector search, clustering, near-duplicate detection | "more like this", topic maps, candidate generation for pairs | paid once at ingest |
 | 2. Sweep | Jev over every unit in a set: boolean, choice or score | "is this about X", "which of these 12 categories", "how hostile is this, 1 to 5", "is there a signature on this page" | about $42 per question for 600-token units, far less per question when several share a request |
 | 3. Read | a small LLM extracts structured facts from each survivor | who, what, when, amounts, claims made | dollars per thousand units |
@@ -52,7 +52,7 @@ Every operator belongs to a rung. The planner's job is to answer the question us
 
 Three rules keep the ladder honest.
 
-**Quote before running.** Each plan shows units in, expected units out, and dollars per step. Plans under a threshold the investigator sets run on their own. Plans above it wait for a click.
+**Quote before running.** Each plan shows units in, expected units out, and dollars per step. In the build, the quote is per paid step rather than per plan: a step under the corpus's auto-run amount runs on its own, a larger one waits for a click, and so do the fourth paid step after a person's message and any paid step after the agent has read full document text (a planted instruction in a document cannot spend money on its own).
 
 **Sample before sweeping.** A sweep first runs on a few hundred random units. That gives a hit rate, a cost estimate for the full run, and items to label for calibration, for a fraction of a cent.
 
@@ -137,8 +137,9 @@ The mocks in this repo use a fictional corpus, the Tropicana Island Papers: 1.2 
 2. How good is Jev on images of scanned pages compared with OCR followed by text? If it is good, some columns can skip OCR entirely.
 3. ~~Storage.~~ Decided for v1: the corpus lives as immutable Parquet files in object storage, queried by DuckDB inside the app's serverless functions, with Postgres holding only the control plane. Measured on Enron's 517,401 messages: a regex over every message takes 3.8 seconds, a join of two label columns 0.23 seconds and a single-message lookup 0.06 seconds, once each function keeps one DuckDB instance per corpus warm (a fresh instance per request was 5 to 20 times slower at the tail). The same engine pointed at a folder is the local-first mode for corpora that must not leave a machine. No vector index yet.
 4. How small can the calibration sample be before the precision estimate is useless? The published guidance says 100 to 200 labels.
-5. Recall audits cost money too. What is the right default sample size for a discard pile?
-6. A larger synthetic corpus with an answer key. Fifteen documents test logic; they do not test scale.
+5. Recall audits cost money too. What is the right default sample size for a discard pile? The build uses 400 (about a cent on short units) and asks the whole pile when it is smaller; on the synthetic Kennel Lane fixture a `dog` keyword filter showed a 50% miss rate and a regex over the dog words 0%.
+7. Embeddings (rung 1) and images are deferred past v1. Rungs 0, 2 and 4 plus recall audits carry the first version; rung 3 reads are not built.
+6. A larger synthetic corpus with an answer key. Fifteen documents test logic; they do not test scale. (The agent finds all eight planted patterns in the 15-document Tropicana fixture for about $0.19 a run, so that eval no longer discriminates.)
 
 ## Prior art
 

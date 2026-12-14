@@ -1,0 +1,75 @@
+{
+  "date": "2026-12-14",
+  "corpus": "Tropicana Island (synthetic)",
+  "questions": [
+    "What happened on Tropicana Island? Build a timeline from the documents and save a lead, with citations, for each important thing you find.",
+    "Where do the accounts contradict each other, and who knew what, when? Save a lead for each contradiction or concealment, citing the documents on both sides.",
+    "What recurring details stand out across the documents (numbers, explanations people offer, shifts in how the public reacts, economic pressure), and whose account proved most accurate? Save a lead for each."
+  ],
+  "capUsd": 1.5,
+  "runs": [
+    {
+      "chatId": "72fa1602-20e2-4db2-9d9e-2a9471cdb586",
+      "surfaced": [
+        "timeline_contradiction",
+        "cover_up",
+        "economics_over_science",
+        "temperature",
+        "frequencies",
+        "competing_theories",
+        "indigenous_knowledge",
+        "sentiment_shift"
+      ],
+      "leads": 17,
+      "costUsd": 0.2602,
+      "stoppedByCap": false,
+      "unresolved": 0
+    },
+    {
+      "chatId": "78c72cb1-0923-48f3-851a-6316e0a2892d",
+      "surfaced": [
+        "timeline_contradiction",
+        "cover_up",
+        "economics_over_science",
+        "temperature",
+        "competing_theories",
+        "frequencies",
+        "indigenous_knowledge",
+        "sentiment_shift"
+      ],
+      "leads": 14,
+      "costUsd": 0.1722,
+      "stoppedByCap": false,
+      "unresolved": 0
+    },
+    {
+      "chatId": "b1b4b3f1-2a45-416a-a575-a4f900967c7c",
+      "surfaced": [
+        "timeline_contradiction",
+        "cover_up",
+        "temperature",
+        "frequencies",
+        "economics_over_science",
+        "competing_theories",
+        "indigenous_knowledge",
+        "sentiment_shift"
+      ],
+      "leads": 15,
+      "costUsd": 0.1489,
+      "stoppedByCap": false,
+      "unresolved": 0
+    }
+  ],
+  "median": 8,
+  "perItem": {
+    "timeline_contradiction": 3,
+    "cover_up": 3,
+    "sentiment_shift": 3,
+    "competing_theories": 3,
+    "temperature": 3,
+    "frequencies": 3,
+    "economics_over_science": 3,
+    "indigenous_knowledge": 3
+  },
+  "totalUsd": 0.5813
+}

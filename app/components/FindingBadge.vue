@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { FindingStatus } from '~/utils/mock'
+import type { FindingStatus } from '~/utils/rungs'
 
 const props = defineProps<{
   status: FindingStatus

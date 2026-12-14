@@ -2,7 +2,7 @@
 
 What is built and the contracts code relies on. The plan
 (`20261214_working_v1/implementation_plan.md`) says why; this file says what is.
-Updated at the end of each sprint. Last update: Sprint 1 (2026-12-14).
+Updated at the end of each sprint. Last update: Sprint 3 (2026-12-14).
 
 ## Shape
 
@@ -77,6 +77,12 @@ Ingest uses `withIngestSession()`: the same lockdown, more memory, write access
 to the corpus prefix, and `writeParquet()` (COPY with size-capped files,
 returning path, rows, bytes and unit range per file).
 
+`saveSet()` is the second guarded entrypoint (Sprint 3): it guards the inner
+SELECT exactly as `query()` does, then COPYs `SELECT DISTINCT unit_id` from it
+to `sets/<uuid>.parquet` in an ingest-mode instance. Each registered set
+(`sets` row, name `set_<8 hex>`) becomes a view `set_<hex>(unit_id)` on every
+instance, so SQL, samples, sweeps and audits can be restricted to it.
+
 ## Ingest (`server/ingest/`, Inngest `corpus-ingest`)
 
 Event `corpus/ingest.requested {corpusId, sourceId, userId}`; concurrency 1 per
@@ -143,6 +149,54 @@ waits for a column mapping (tables, via `GET .../schema` and `POST .../ingest`).
   cancelled or failed sweep registers nothing and removes its staging.
 - **Reconcile**: `scripts/reconcile-gateway.ts` compares `ops` with the
   gateway's spend report for the model by hour.
+
+## Investigation (`server/agent/`, `server/api/corpora/[id]/chats/*`)
+
+A chat is an investigation on one corpus; `chats.messages` holds the AI SDK
+`UIMessage[]`, merged by id on every turn. `POST .../chats/:chatId` streams one
+reply: `streamText` (chat model `anthropic/claude-sonnet-5.5`, gateway caching
+on, history pruned once and capped at 160k characters, 10 steps with the last
+forced to text) inside `createUIMessageStream`. Each HTTP request is one
+`agent_turn` ops row whose cost is the sum of the gateway's per-step cost
+(plus the title, on the first turn). Every row a question produces carries
+`chat_id`, `message_id` (the user message it answers) and, for tools,
+`tool_call_id`; the screen prices a cell as the sum of those rows.
+
+Tools (`server/agent/tools.ts`), each an ops row: `run_sql` (rung 0, 50 rows,
+values clipped at 300 characters, total count, saves a set when the result has
+`unit_id`, refused past 20 GB scanned per corpus per day), `read_units` (20
+units, 12k characters each), `sample_sweep`, `start_sweep` (returns at once;
+the sweep runs in Inngest), `audit` (up to 400 discarded units, miss rate with
+an interval, attached to the op that defined the kept set), `investigate`
+(rung 4, `server/agent/subagent.ts`: `openai/gpt-6-sol` with its own
+`run_sql`/`read_units`, 12 steps, a cost cap of $0.30 by default and $1 at
+most, structured claim/confidence/citations, citations checked against the
+corpus, the whole run one ops row) and `save_finding` (status `lead`; only
+`PATCH .../findings/:id` by a person promotes or refutes).
+
+Approval (`server/agent/policy.ts`, design decisions 7 and 11). Before a paid
+tool runs, `toolApproval` quotes it from DuckDB alone and decides: it runs on
+its own when the quote is at or under the corpus's `auto_run_usd`, fewer than
+3 paid steps were proposed since the person's last message, and no full unit
+text (`read_units`, `investigate`) was read since then. Otherwise the call
+becomes an `approval-requested` part and an `awaiting_approval` ops row with
+the quote; Approve continues the reply (`sendAutomaticallyWhen`) and the
+tool's execute claims that row; Decline closes it `declined` at $0. A quote
+that fails (other than a missing set or column) also waits for a click.
+Approvals are HMAC-signed, and a replayed approval is refused. Automatic
+"sweep finished" messages (`metadata.auto`) do not reset the count, and the
+server accepts one per sweep.
+
+`server/utils/corpus-profile.ts` builds what the agent is told (unit stats,
+top authors, columns with their metrics, tables, sets, budget); it is cached on
+`corpora.profile` and invalidated when ingest, a sweep, a threshold or a set
+changes. Corpus values go into the prompt as quoted JSON.
+
+Screens: `/investigation` (list and new), `/investigation/:id` (cells, plan
+rows, result tables, leads, approvals, budget meter, Realtime on `sweeps` for
+the continuation), `/evidence` and `/evidence/:unitId`
+(`GET .../units/:unitId`: the unit in its thread or document, cited passages
+marked, built column values, findings), `/findings` (`GET .../findings`).
 
 ## Delete and cleanup
 

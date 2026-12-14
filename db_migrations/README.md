@@ -11,6 +11,7 @@ advisors and regenerate types with `npm run db:types`.
 | `0002_app_errors.sql` | `app_errors` and `record_app_error` (service role only) |
 | `0003_private_owns_corpus.sql` | moves the ownership helper into the `private` schema so it is not callable over the API (advisor fix) |
 | `0004_sweeps.sql` | sweep bookkeeping (op, chunk size, targets file, error), chunk staging path and failed units, sample draw on calibration labels, Realtime on `sweeps` |
+| `0005_investigation.sql` | ops `tool_call_id` and chat/message indexes, op kinds `read` and `finding`, `chats.updated_at`, findings `confidence`/`origin`/`updated_at`, unique `set_<hex>` set names per corpus |
 
 Rules every migration follows:
 

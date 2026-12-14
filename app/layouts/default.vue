@@ -3,19 +3,29 @@ import type { NavigationMenuItem } from '@nuxt/ui'
 
 const open = ref(false)
 
-const links: NavigationMenuItem[][] = [[
+// The corpus card and the Findings badge read live data.
+const { list, current, select } = useCorpora()
+const currentId = computed(() => current.value?.id ?? null)
+const requestFetch = useRequestFetch()
+const { data: findingTotal } = useAsyncData<number>(
+  () => `findings-count-${currentId.value}`,
+  async () => (currentId.value ? (await requestFetch<unknown[]>(`/api/corpora/${currentId.value}/findings`)).length : 0),
+  { watch: [currentId], default: () => 0 }
+)
+const route = useRoute()
+watch(() => route.path, (p) => {
+  if (p.startsWith('/findings') || p.startsWith('/investigation')) void refreshNuxtData(`findings-count-${currentId.value}`)
+})
+
+const links = computed<NavigationMenuItem[][]>(() => [[
   { label: 'Corpus', icon: 'i-lucide-database', to: '/', exact: true },
   { label: 'Investigation', icon: 'i-lucide-notebook-text', to: '/investigation' },
   { label: 'Sweeps', icon: 'i-lucide-scan-search', to: '/sweeps/new' },
   { label: 'Evidence', icon: 'i-lucide-file-search', to: '/evidence' },
   { label: 'Ledger', icon: 'i-lucide-receipt-text', to: '/ledger' }
 ], [
-  { label: 'Findings', icon: 'i-lucide-flag', badge: findingCounts.total }
-]]
-
-// The corpus card reads live data (Sprint 1); the Findings badge is still the mock until Sprint 3.
-const { list, current, select } = useCorpora()
-const currentId = computed(() => current.value?.id ?? null)
+  { label: 'Findings', icon: 'i-lucide-flag', to: '/findings', badge: findingTotal.value || undefined }
+]])
 const { data: overview } = useCorpusOverview(currentId)
 const units = computed(() => {
   const c = overview.value?.unitCounts

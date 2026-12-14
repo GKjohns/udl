@@ -50,3 +50,32 @@ export const SCAN_USD_PER_GB = 0.09
 export function estimateScanCostUsd(bytes: number): number {
   return Math.max(0, bytes) / 1e9 * SCAN_USD_PER_GB
 }
+
+/**
+ * Chat and sub-agent models through the AI Gateway, dollars per token (the
+ * gateway's own price list, December 2026). The ledger prefers the cost the
+ * gateway reports on each step (`providerMetadata.gateway.cost`); this table is
+ * the fallback and the quote.
+ */
+export const LLM_PRICES: Record<string, { input: number, output: number, cacheRead: number, cacheWrite: number }> = {
+  'anthropic/claude-sonnet-5.5': { input: 2e-6, output: 10e-6, cacheRead: 0.1e-6, cacheWrite: 2.5e-6 },
+  'openai/gpt-6-sol': { input: 2e-6, output: 10e-6, cacheRead: 0.2e-6, cacheWrite: 2.5e-6 },
+  'openai/gpt-6-luna': { input: 0.1e-6, output: 0.5e-6, cacheRead: 0.01e-6, cacheWrite: 0.125e-6 }
+}
+
+export interface LlmUsage {
+  inputTokens?: number
+  outputTokens?: number
+  cacheReadTokens?: number
+  cacheWriteTokens?: number
+}
+
+/** Dollars for one model call from its usage; input tokens include cache reads and writes. */
+export function llmCostUsd(model: string, u: LlmUsage): number {
+  const p = LLM_PRICES[model]
+  if (!p) return 0
+  const read = u.cacheReadTokens ?? 0
+  const write = u.cacheWriteTokens ?? 0
+  const plain = Math.max(0, (u.inputTokens ?? 0) - read - write)
+  return plain * p.input + read * p.cacheRead + write * p.cacheWrite + (u.outputTokens ?? 0) * p.output
+}

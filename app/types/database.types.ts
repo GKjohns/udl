@@ -136,6 +136,7 @@ export type Database = {
           messages: NonNullable<Json>
           owner_id: string
           title: string | null
+          updated_at: string
         }
         ComputedFields: never
         Insert: {
@@ -145,6 +146,7 @@ export type Database = {
           messages?: NonNullable<Json>
           owner_id: string
           title?: string | null
+          updated_at?: string
         }
         Update: {
           corpus_id?: string
@@ -153,6 +155,7 @@ export type Database = {
           messages?: NonNullable<Json>
           owner_id?: string
           title?: string | null
+          updated_at?: string
         }
         Relationships: [
           {
@@ -350,42 +353,51 @@ export type Database = {
         Row: {
           body: string | null
           chat_id: string | null
+          confidence: number | null
           corpus_id: string
           created_at: string
           id: string
           op_ids: string[]
+          origin: string
           owner_id: string | null
           promoted_at: string | null
           promoted_by: string | null
           status: string
           title: string
+          updated_at: string
         }
         ComputedFields: never
         Insert: {
           body?: string | null
           chat_id?: string | null
+          confidence?: number | null
           corpus_id: string
           created_at?: string
           id?: string
           op_ids?: string[]
+          origin?: string
           owner_id?: string | null
           promoted_at?: string | null
           promoted_by?: string | null
           status?: string
           title: string
+          updated_at?: string
         }
         Update: {
           body?: string | null
           chat_id?: string | null
+          confidence?: number | null
           corpus_id?: string
           created_at?: string
           id?: string
           op_ids?: string[]
+          origin?: string
           owner_id?: string | null
           promoted_at?: string | null
           promoted_by?: string | null
           status?: string
           title?: string
+          updated_at?: string
         }
         Relationships: [
           {
@@ -517,6 +529,7 @@ export type Database = {
           seq: number | null
           status: string
           sweep_id: string | null
+          tool_call_id: string | null
           unit_kind: string | null
           units_in: number | null
           units_out: number | null
@@ -555,6 +568,7 @@ export type Database = {
           seq?: number | null
           status?: string
           sweep_id?: string | null
+          tool_call_id?: string | null
           unit_kind?: string | null
           units_in?: number | null
           units_out?: number | null
@@ -592,6 +606,7 @@ export type Database = {
           seq?: number | null
           status?: string
           sweep_id?: string | null
+          tool_call_id?: string | null
           unit_kind?: string | null
           units_in?: number | null
           units_out?: number | null

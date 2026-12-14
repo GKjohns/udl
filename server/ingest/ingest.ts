@@ -29,6 +29,7 @@ import { objectKey } from '../utils/lake'
 import { DOCUMENT_KINDS, TABULAR_KINDS, downloadRaw, rawReader, type RawColumn } from './raw'
 import { parseDocuments, type DocumentDraft, type MessageDraft } from './documents'
 import { partitionThreads, stripPrivateKeys, unitProjection, unitsDir, writeThreadUnits } from './units'
+import { invalidateProfile } from '../utils/corpus-profile'
 
 export class IngestRefused extends Error {
   constructor(message: string) {
@@ -414,6 +415,7 @@ export async function registerIngest(ctx: IngestCtx, opId: string, leaf: LeafRes
   const units = rows.filter(r => r.dataset.startsWith('units:')).reduce((n, r) => n + r.rows, 0)
   await setSource(ctx, { status: 'ready', progress: 100, units, documents: leaf.documents, needs_ocr: leaf.needsOcr, error: null })
   await finishOp(opId, { unitsOut: units, costUsd: 0, bytesScanned: 0 })
+  await invalidateProfile(ctx.corpusId)
   return { units }
 }
 

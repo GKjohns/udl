@@ -1,0 +1,57 @@
+{
+  "fixture": "tropicana",
+  "note": "The eight hidden patterns of the synthetic Tropicana fixture (ragdag_playground server/data/dummy-documents.ts). An item counts as surfaced when one saved lead cites at least one of its docs and its title or body matches one of its patterns (case-insensitive regex).",
+  "items": [
+    {
+      "id": "timeline_contradiction",
+      "label": "Santos told the President it was a fungal issue while General Vega's memo shows the military was already involved",
+      "docs": ["doc_002", "doc_005"],
+      "patterns": ["contradict", "fung", "military", "vega", "timeline", "already (involved|deployed|aware)"]
+    },
+    {
+      "id": "cover_up",
+      "label": "Public denial while the government was containing the crop",
+      "docs": ["doc_004", "doc_005", "doc_002"],
+      "patterns": ["cover", "den(y|ied|ial)", "contain", "rumou?r", "classified", "secre"]
+    },
+    {
+      "id": "sentiment_shift",
+      "label": "Public mood moves from fear to curiosity to acceptance",
+      "docs": ["doc_003", "doc_007", "doc_012", "doc_014", "doc_013", "doc_015"],
+      "patterns": ["sentiment", "fear", "panic", "curio", "accept", "mood", "public (reaction|opinion)"]
+    },
+    {
+      "id": "competing_theories",
+      "label": "Competing explanations: contamination, an ancient return, extraterrestrial",
+      "docs": ["doc_002", "doc_009", "doc_012", "doc_006"],
+      "patterns": ["theor", "explanation", "extraterrestrial", "alien", "ancient", "contamina", "hypothes"]
+    },
+    {
+      "id": "temperature",
+      "label": "The same 42.7 C temperature appears in independent reports",
+      "docs": ["doc_011", "doc_005"],
+      "patterns": ["42\\.7", "temperature", "°c", "degrees"]
+    },
+    {
+      "id": "frequencies",
+      "label": "Specific frequencies recur: 73 Hz, 0.7 Hz, 528 Hz",
+      "docs": ["doc_005", "doc_011", "doc_014"],
+      "patterns": ["hz", "hertz", "frequenc", "pulse", "73", "528"]
+    },
+    {
+      "id": "economics_over_science",
+      "label": "Economic concerns override the scientific response",
+      "docs": ["doc_002", "doc_008", "doc_010"],
+      "patterns": ["econom", "export", "tourism", "market", "revenue", "trade", "financ"]
+    },
+    {
+      "id": "indigenous_knowledge",
+      "label": "Indigenous knowledge proves more accurate than official accounts",
+      "docs": ["doc_009", "doc_012", "doc_013"],
+      "patterns": ["indigenous", "elder", "ancestor", "tradition", "legend", "folk", "oral"]
+    }
+  ],
+  "questions": [
+    "What happened on Tropicana Island? Investigate thoroughly and save a lead, with citations, for every distinct pattern you find: contradictions, cover-ups, shifts in public mood, competing explanations, recurring numbers, and whose account proved right."
+  ]
+}

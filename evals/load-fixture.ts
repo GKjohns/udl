@@ -2,7 +2,7 @@
 // repo) through the real ingest path, as a messages-mapped JSONL source.
 // Ground-truth fields (keys starting with "_") are stripped before upload so
 // no model ever sees them; they stay in the playground repo for scoring.
-//   RAGDAG_DIR=../ragdag_playground npm run fixture:load -- --email you@x --fixture tropicana
+//   RAGDAG_DIR=../ragdag_playground npm run fixture:load -- --email you@x --fixture tropicana|techcorp|kennel
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -22,7 +22,12 @@ function strip(value: unknown): unknown {
 interface Row { id: string, thread_id: string | null, subject: string | null, from: string | null, to: string | null, date: string | null, kind: string, body: string }
 let rows: Row[]
 let name: string
-if (a.fixture === 'techcorp') {
+if (a.fixture === 'kennel') {
+  // Generated here (evals/fixtures/make-kennel.ts); no ragdag_playground needed.
+  const mod = await import('./fixtures/make-kennel.ts')
+  name = 'Kennel Lane (synthetic)'
+  rows = (mod.KENNEL_ROWS as Record<string, unknown>[]).map(r => strip(r) as unknown as Row)
+} else if (a.fixture === 'techcorp') {
   const mod = await import(pathToFileURL(join(dir, 'server/data/techcorp-dataset.ts')).href)
   name = 'TechCorp (synthetic)'
   rows = mod.TECHCORP_DOCUMENTS.map((d: { id: string, content: string, metadata: Record<string, unknown> }) => {
@@ -37,7 +42,7 @@ if (a.fixture === 'techcorp') {
     return { id: s.id!, thread_id: null, subject: s.subject ?? null, from: s.author ?? null, to: s.recipient ?? null, date: s.timestamp ?? null, kind: s.type!, body: s.content! }
   })
 }
-if (JSON.stringify(rows).includes('_groundTruth')) throw new Error('ground truth leaked into the fixture')
+if (/_groundTruth|_truth/.test(JSON.stringify(rows))) throw new Error('ground truth leaked into the fixture')
 
 mkdirSync('data/fixtures', { recursive: true })
 const file = `data/fixtures/${a.fixture}.jsonl`

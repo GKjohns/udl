@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Rung } from '~/utils/mock'
+import type { Rung } from '~/utils/rungs'
 
 const props = withDefaults(defineProps<{
   rung: Rung | null

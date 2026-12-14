@@ -94,12 +94,15 @@ export interface StartOpInput<K extends OpKind> {
   parentOpId?: string | null
   sweepId?: string | null
   needsApproval?: boolean
+  /** the agent's tool call this operation runs for */
+  toolCallId?: string | null
 }
 
 /** Insert the ops row when the operation starts. Checks the budget first for anything with an estimate. */
 export async function startOp<K extends OpKind>(input: StartOpInput<K>): Promise<string> {
   const est = input.estCostUsd ?? 0
-  if (est > 0) await checkBudget(input.corpusId, est)
+  // An approval row spends nothing yet; the budget is checked when it is approved.
+  if (est > 0 && !input.needsApproval) await checkBudget(input.corpusId, est)
   const { data, error } = await serviceClient().from('ops').insert({
     corpus_id: input.corpusId,
     op: input.op,
@@ -118,6 +121,7 @@ export async function startOp<K extends OpKind>(input: StartOpInput<K>): Promise
     parent_op_id: input.parentOpId ?? null,
     sweep_id: input.sweepId ?? null,
     needs_approval: input.needsApproval ?? false,
+    tool_call_id: input.toolCallId ?? null,
     status: input.needsApproval ? 'awaiting_approval' : 'running'
   }).select('id').single()
   if (error) throw new Error(`could not start op: ${error.message}`)
@@ -178,4 +182,28 @@ export async function failOp(opId: string, err: unknown, partial: Pick<FinishOpI
 /** Close a running op as cancelled, booking what it spent before it stopped. */
 export async function cancelOp(opId: string, partial: Pick<FinishOpInput, 'costUsd' | 'inputTokens' | 'unitsOut'> = {}, reason: string | null = null): Promise<void> {
   await failOp(opId, reason, partial, 'cancelled')
+}
+
+/**
+ * A person approved an agent step: move its `awaiting_approval` row to
+ * `running` (budget checked again, since spend may have moved). Returns the op
+ * id, or null when there is no waiting row for that tool call.
+ */
+export async function approveOp(corpusId: string, toolCallId: string): Promise<string | null> {
+  const sb = serviceClient()
+  const { data: row } = await sb.from('ops').select('id, est_cost_usd').eq('corpus_id', corpusId).eq('tool_call_id', toolCallId).eq('status', 'awaiting_approval').maybeSingle()
+  if (!row) return null
+  await checkBudget(corpusId, Number(row.est_cost_usd))
+  const { data } = await sb.from('ops').update({ status: 'running', approved_at: new Date().toISOString() }).eq('id', row.id).eq('status', 'awaiting_approval').select('id')
+  return data?.length ? row.id : null
+}
+
+/** A person declined an agent step: close its waiting row as `declined`, at $0. */
+export async function declineOp(corpusId: string, toolCallId: string): Promise<void> {
+  await serviceClient().from('ops').update({ status: 'declined', finished_at: new Date().toISOString() }).eq('corpus_id', corpusId).eq('tool_call_id', toolCallId).eq('status', 'awaiting_approval')
+}
+
+/** Attach a recall audit to the step it audits (the op that defined the kept set). Not a status change. */
+export async function attachAudit(opId: string, audit: unknown): Promise<void> {
+  await serviceClient().from('ops').update({ audit: audit as never }).eq('id', opId)
 }
