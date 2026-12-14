@@ -290,6 +290,15 @@ These are the rest of the concept. None is needed for the goal above, and each b
 - **Direct operator UI.** Let the investigator write SQL and start reads without the agent.
 - **A larger synthetic corpus with an answer key,** for regression tests of the conflict pipeline.
 
+## Future direction: a desktop app (noted 2026-12-14, not scheduled)
+
+v1 stays web and serverless. A desktop version is a likely later step, and the working assumption is **Electron**.
+
+- **Why Electron.** It ships Node, so the Nuxt server routes, DuckDB's Node library and the AI SDK run unchanged inside the app. Tauri gives a much smaller download (roughly 10 to 20 MB against 100 to 150 MB) but has no Node, so the backend would have to be bundled as a separate sidecar binary or rewritten in Rust.
+- **What changes underneath.** A desktop UDL is the local-first mode: Parquet files in a folder on disk instead of Supabase Storage, a local database file (SQLite or DuckDB) instead of Supabase Postgres with no sign-in, and sweeps as a plain in-process loop instead of Inngest. Model calls still go to the AI Gateway with the user's own key, so corpus text still leaves the machine per call; local means local storage, not offline.
+- **What this asks of v1.** Keep all storage access inside `server/utils/lake.ts` and all control-plane writes for operations and budget inside `server/utils/ops.ts`, and keep sweep chunk logic callable without Inngest. Then desktop is a second implementation of those modules plus a shell, not a fork. Do not build an abstraction layer for it now.
+- **Distribution.** A signed and notarized Mac download needs a paid Apple Developer account, and Windows needs a code-signing certificate. Both are new accounts, so that is a decision for when this is scheduled.
+
 ## Storyboard
 
 The five mocked routes in the running app are the storyboard; there is no separate `storyboard.html`.
@@ -328,7 +337,7 @@ The three unmocked frames use standard Nuxt UI pieces (modal, file upload, progr
 - **OCR for scanned pages.** In-stack routes only: a vision model through the AI Gateway reading page images, or Tesseract in a Vercel Sandbox (the approach `pdf-corpus-investigator` uses locally). First thing after v1.
 - **Image units and image sweeps.** Vercel's docs say the gateway rejects images for Jev; Sprint 0.7 checks.
 - **Embeddings (rung 1).** Useful for "more like this" and pair blocking.
-- **Local-first mode,** DuckDB-WASM for small CSVs in the browser, a Python sandbox, PST files, teams and sharing, open sign-up with per-user spend ceilings.
+- **Desktop app and local-first mode** (see "Future direction" above), DuckDB-WASM for small CSVs in the browser, a Python sandbox, PST files, teams and sharing, open sign-up with per-user spend ceilings.
 
 ## Decisions taken (2026-12-14)
 
