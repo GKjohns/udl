@@ -23,11 +23,13 @@ export function useCorpora() {
 }
 
 export function useCorpusOverview(corpusId: Ref<string | null | undefined>) {
-  const overview = useFetch<CorpusOverview>(() => `/api/corpora/${corpusId.value}`, {
-    key: computed(() => `corpus-${corpusId.value}`),
-    immediate: Boolean(corpusId.value),
-    watch: [corpusId]
-  })
+  // useAsyncData with a reactive key: refetches when the corpus id arrives or
+  // changes (the layout mounts before the corpus list has loaded).
+  const requestFetch = useRequestFetch() // forwards the session cookie during SSR
+  const overview = useAsyncData<CorpusOverview | null>(
+    () => `corpus-${corpusId.value ?? 'none'}`,
+    () => (corpusId.value ? requestFetch<CorpusOverview>(`/api/corpora/${corpusId.value}`) : Promise.resolve(null))
+  )
 
   if (import.meta.client) {
     const supabase = useSupabaseClient()
@@ -39,7 +41,8 @@ export function useCorpusOverview(corpusId: Ref<string | null | undefined>) {
       if (channel) void supabase.removeChannel(channel)
       channel = null
       if (!id) return
-      channel = supabase.channel(`sources-${id}`)
+      // Unique per subscriber: the layout and the page both watch the same corpus.
+      channel = supabase.channel(`sources-${id}-${Math.random().toString(36).slice(2, 8)}`)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'sources', filter: `corpus_id=eq.${id}` }, () => {
           void overview.refresh()
         })

@@ -19,27 +19,33 @@
 <p>Screenshots use synthetic data only. Sprint 0 has no page: no screen changed and its numbers are in <a href="../spike_results.md">spike_results.md</a>.</p>
 
 <h2>Sprint 1: foundation and ingest (2026-12-14)</h2>
-<p><strong>Live checks are pending.</strong> The local <code>SUPABASE_SECRET_KEY</code> is rejected by every Supabase API, so no route or Inngest function can reach Postgres or Storage. Everything that does not need that key was run.</p>
+<p>All five checks pass, run locally against the real Supabase project and the Inngest dev server (not yet on Vercel). Screenshots use synthetic data; the Enron run is reported as aggregates only.</p>
 
 <table>
 <tr><th>Check</th><th>Result</th><th>Numbers / notes</th></tr>
-<tr><td>Typecheck, lint, build</td><td class="pass">pass</td><td>Build bundles vendored <code>httpfs</code> and <code>excel</code> under <code>.output/server/duckdb_extensions/</code></td></tr>
-<tr><td>vitest</td><td class="pass">46 / 46</td><td>17 pure-function tests (threading, tokens, cost estimator, identifiers, budget guard, ground-truth stripping); 29 DuckDB sandbox tests over a local lake</td></tr>
-<tr><td>Threading speed</td><td class="pass">pass</td><td class="num">200,000 messages under 3 s</td></tr>
-<tr><td>Sandbox: runaway CPU loop</td><td class="pass">interrupted</td><td class="num">about 1.5 s</td></tr>
-<tr><td>Missing Supabase env</td><td class="pass">503</td><td>Production build with an empty environment: <code>/</code>, <code>/auth/login</code>, <code>/api/me</code>, <code>/api/corpora</code> all 503 with a plain-text reason</td></tr>
-<tr><td>Signed-out visitor</td><td class="pass">pass</td><td><code>/</code> → 302 to <code>/auth/login?redirect=/</code>; <code>/api/me</code> → 401</td></tr>
-<tr><td>Security advisor</td><td class="pass">clean</td><td>0 findings after migrations 0001 to 0003</td></tr>
-<tr><td>Allowlist (another email gets nothing)</td><td class="pending">pending</td><td>Needs the test users, which need the server key</td></tr>
-<tr><td>Enron via messages mapping; re-run is a no-op</td><td class="pending">pending</td><td>Script ready: <code>scripts/load-file.mjs --mapping messages</code></td></tr>
-<tr><td>1 GB CSV</td><td class="pending">pending</td><td>Server-side path ready (<code>make-big-csv.mjs</code>, <code>load-file.mjs</code>); the browser path for one 1 GB object also needs the 50 MB global upload limit raised</td></tr>
-<tr><td>Second user isolation (API, Realtime, Storage)</td><td class="pending">pending</td><td>Needs the second test user</td></tr>
-<tr><td>Delete leaves no objects or rows</td><td class="pending">pending</td><td>Needs the server key</td></tr>
+<tr><td>Allow-listed sign-in; other emails refused</td><td class="pass">pass</td><td>Test user A signs in and lands on the live Corpus screen. User C (real account, not on <code>ALLOWED_EMAILS</code>) gets 403 <code>NOT_ALLOWED</code> from every API route.</td></tr>
+<tr><td>Missing Supabase env</td><td class="pass">503</td><td>Production build with an empty environment: <code>/</code>, <code>/auth/login</code>, <code>/api/me</code>, <code>/api/corpora</code> all 503</td></tr>
+<tr><td>Enron through the messages mapping</td><td class="pass">pass</td><td class="num">1,226 MB JSONL, 30 parts, upload 345 s; ingest 355 s; 517,401 messages, 225,411 threads; 21 files (max 34.4 MB); $0.00; peak RSS 2.7 GB</td></tr>
+<tr><td>Re-run: no duplicates, no cost</td><td class="pass">pass</td><td>Forced full re-ingest: same 21 files and row counts, $0. Re-run on a ready source: no-op (no new op, no new files).</td></tr>
+<tr><td>1 GB CSV (server-side path)</td><td class="pass">pass</td><td class="num">2,648,276 rows, 1.00 GB, 24 parts, upload 275 s; ingest 115 s; $0.00; peak RSS 2.9 GB</td></tr>
+<tr><td>Browser resumable upload</td><td class="pass">pass</td><td class="num">30 MB CSV via tus straight to Storage; 79,811 row units in about 7 s</td></tr>
+<tr><td>Second user isolation</td><td class="pass">pass</td><td>B vs A's corpus. API: 404 on all 5 routes. PostgREST: 0 rows in 6 tables (A sees 1/1/4/2/2/1), insert and update refused. Storage: download, list and upload refused. Realtime: 0 events (A: 2).</td></tr>
+<tr><td>Delete leaves nothing</td><td class="pass">pass</td><td class="num">5 objects + 11 rows before; 0 and 0 within 3 s</td></tr>
+<tr><td>Typecheck, lint, build, vitest</td><td class="pass">pass</td><td>46 / 46 tests, including 29 DuckDB sandbox cases</td></tr>
+<tr><td>Global Storage upload limit</td><td class="pending">still 50 MB</td><td>A 60 MB object is refused; lake files stay at a 24 MB target. One 1 GB object from the browser waits on this.</td></tr>
 </table>
 
 <figure>
   <img src="s1-login.webp" alt="UDL sign-in page">
-  <figcaption>Sign-in. Every page except <code>/auth/**</code> redirects here when signed out. There is no sign-up link; the server answers 403 to any email not on <code>ALLOWED_EMAILS</code>.</figcaption>
+  <figcaption>Sign-in. Every page except <code>/auth/**</code> redirects here when signed out. No sign-up link.</figcaption>
+</figure>
+<figure>
+  <img src="s1-mapping.webp" alt="Column mapping modal for an uploaded CSV">
+  <figcaption>After a resumable upload, a table asks how its columns become units. DuckDB read the schema and three sample rows; the guess picked the text, date and author columns. Synthetic data.</figcaption>
+</figure>
+<figure>
+  <img src="s1-corpus.webp" alt="Corpus screen after ingest">
+  <figcaption>The Corpus screen on live data: 79,811 row units from the 30 MB CSV, the table, two free ingest columns, $0 spent of a $25 budget. Synthetic data.</figcaption>
 </figure>
 </body>
 </html>

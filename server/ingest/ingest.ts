@@ -130,7 +130,7 @@ function columnMap(columns: RawColumn[]) {
     const c = quoteColumnName(name)
     return isList(name)
       ? `CAST(${c} AS VARCHAR[])`
-      : `list_filter(list_transform(string_split(CAST(${c} AS VARCHAR), ','), x -> trim(x)), x -> x <> '')`
+      : `list_filter(list_transform(string_split(CAST(${c} AS VARCHAR), ','), lambda x: trim(x)), lambda x: x <> '')`
   }
   const date = (name: string | null) => {
     if (!name) return 'NULL::TIMESTAMP'
@@ -193,7 +193,7 @@ async function writeTabular(ctx: IngestCtx, rawKey: string, kind: SourceKind, ma
       const authorCol = mapping.mode === 'rows' ? m.need(mapping.author, 'author') : null
       const table = await uniqueTableName(ctx, toTableName(fileName))
       await setProgress(ctx, 10)
-      const tableFiles = sortByIndex(await s.writeParquet(`SELECT * FROM ${reader}`, `tables/${table}/${ctx.sourceId}`, { hasUnitId: false, filePrefix: 'part', rowGroupSize: 122_880 }))
+      const tableFiles = sortByIndex(await s.writeParquet(`SELECT * FROM ${reader}`, `tables/${table}/${ctx.sourceId}`, { hasUnitId: false, filePrefix: 'part' }))
       result.files.push(...tableFiles.map(file => ({ dataset: `table:${table}`, file })))
       const rows = tableFiles.reduce((n, f) => n + f.rows, 0)
       result.documents = 1
@@ -232,7 +232,7 @@ async function writeTabular(ctx: IngestCtx, rawKey: string, kind: SourceKind, ma
     }
     const stagingDir = `_staging/ingest-${ctx.sourceId}`
     await setProgress(ctx, 5)
-    const staged = sortByIndex(await s.writeParquet(`SELECT * FROM ${reader}`, stagingDir, { hasUnitId: false, filePrefix: 'raw', rowGroupSize: 122_880 }))
+    const staged = sortByIndex(await s.writeParquet(`SELECT * FROM ${reader}`, stagingDir, { hasUnitId: false, filePrefix: 'raw', rowGroupSize: 8000 }))
     const staging = `read_parquet(${fileList(s, staged)})`
     await setProgress(ctx, 30)
 

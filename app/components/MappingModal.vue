@@ -42,7 +42,7 @@ const ROLES: Record<string, { key: string, label: string, required?: boolean, gu
     { key: 'from', label: 'From', guess: /^(from|sender|author)$/ },
     { key: 'to', label: 'To', guess: /^(to|recipients?)$/ },
     { key: 'date', label: 'Date', guess: /^(date|timestamp|sent_at|time)$/ },
-    { key: 'message_id', label: 'Message-ID', guess: /^(message_?id|id)$/ },
+    { key: 'message_id', label: 'Message-ID', guess: /^message_?id$/ },
     { key: 'in_reply_to', label: 'In-Reply-To', guess: /^in_?reply_?to$/ },
     { key: 'references', label: 'References', guess: /^references$/ },
     { key: 'thread_id', label: 'Thread id', guess: /^thread_?id$/ }
@@ -57,7 +57,7 @@ function guess() {
   for (const list of Object.values(ROLES)) {
     for (const r of list) {
       if (roles[r.key] && roles[r.key] !== NONE && cols.includes(roles[r.key]!)) continue
-      roles[r.key] = cols.find(c => r.guess.test(c.toLowerCase())) ?? NONE
+      roles[r.key] = cols.find(c => r.guess.test(c.toLowerCase().replace(/^_+/, ''))) ?? NONE
     }
   }
   mode.value = roles.message_id !== NONE && roles.body !== NONE ? 'messages' : roles.text !== NONE ? 'rows' : 'table'

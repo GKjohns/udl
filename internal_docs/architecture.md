@@ -23,9 +23,11 @@ Supabase Postgres: control plane only (RLS: owners read, service role writes)
 
 Bucket `lake`, everything for a corpus under `corpora/<corpus_id>/`. A file is
 queryable only once it has a `lake_files` row; registered files are never
-rewritten. Parquet, ZSTD, row groups of 16,000 rows, files at most 32 MB (the
-project's global upload limit is still 50 MB; DuckDB's S3 writer uploads each
-file as one object).
+rewritten. Parquet, ZSTD, row groups of 16,000 rows (8,000 for ingest
+staging), files targeted at 24 MB. DuckDB rotates a file only after the row group
+that crosses the target, per writer thread, so files land under about 40 MB
+(largest seen: 34 MB on Enron). That margin matters: the project's global
+Storage upload limit is still 50 MB per object.
 
 | Path | Registered as | Contents |
 |---|---|---|

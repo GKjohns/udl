@@ -1,4 +1,4 @@
-// Create (or reset) the two localhost test accounts with the Supabase admin API.
+// Create (or reset) the localhost test accounts with the Supabase admin API.
 // Passwords are generated and written to data/test-users.json (gitignored);
 // they are never printed. Both emails must also be in the local ALLOWED_EMAILS.
 //   node --env-file=.env scripts/test-users.mjs
@@ -7,7 +7,8 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { createClient } from '@supabase/supabase-js'
 
 const sb = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SECRET_KEY, { auth: { persistSession: false } })
-const emails = ['udl-test-a@udl.test', 'udl-test-b@udl.test']
+// a and b are on the local ALLOWED_EMAILS; c deliberately is not (the refusal check).
+const emails = ['udl-test-a@udl.test', 'udl-test-b@udl.test', 'udl-test-c@udl.test']
 const out = {}
 const { data: list } = await sb.auth.admin.listUsers({ perPage: 1000 })
 for (const email of emails) {

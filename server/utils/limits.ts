@@ -20,6 +20,9 @@ export const ZIP_MAX_RATIO = 100
 export const ZIP_MAX_EXPANDED_BYTES = 2 * 1024 ** 3
 /** Lake file layout (Sprint 0). */
 export const UNIT_ROW_GROUP_SIZE = 16_000
-export const LAKE_FILE_SIZE_BYTES = '32MB' // DuckDB rotates after the row group that crosses it; files stay under 40 MB
+// DuckDB rotates only after the row group that crosses this, per writer thread; a
+// 16k-row group of email text compresses to about 15 MB, so files land under ~40 MB,
+// inside Storage's 50 MB per-object limit (Enron staging reached 49.7 MB at 32MB).
+export const LAKE_FILE_SIZE_BYTES = '24MB'
 /** Text pages for plain-text documents. */
 export const TEXT_PAGE_CHARS = 6_000

@@ -66,40 +66,42 @@ async function signOut() {
       </template>
 
       <template #default="{ collapsed }">
-        <UDropdownMenu
-          v-if="!collapsed && current"
-          :items="corpusItems"
-          :content="{ align: 'start' }"
-        >
-          <button
-            type="button"
-            class="w-full text-left rounded-md border border-default bg-default px-2.5 py-2 hover:bg-elevated/50"
+        <ClientOnly>
+          <UDropdownMenu
+            v-if="!collapsed && current"
+            :items="corpusItems"
+            :content="{ align: 'start' }"
           >
-            <div class="flex items-center gap-1.5">
-              <UIcon
-                name="i-lucide-archive"
-                class="size-3.5 text-muted shrink-0"
+            <button
+              type="button"
+              class="w-full text-left rounded-md border border-default bg-default px-2.5 py-2 hover:bg-elevated/50"
+            >
+              <div class="flex items-center gap-1.5">
+                <UIcon
+                  name="i-lucide-archive"
+                  class="size-3.5 text-muted shrink-0"
+                />
+                <span class="text-xs font-medium text-highlighted truncate flex-1">{{ current.name }}</span>
+                <UIcon
+                  name="i-lucide-chevrons-up-down"
+                  class="size-3 text-dimmed shrink-0"
+                />
+              </div>
+              <p class="mt-1 text-xs text-muted font-mono tabular-nums">
+                {{ fmtInt(units) }} units
+              </p>
+              <UProgress
+                :model-value="budgetUsed"
+                size="2xs"
+                color="neutral"
+                class="mt-2"
               />
-              <span class="text-xs font-medium text-highlighted truncate flex-1">{{ current.name }}</span>
-              <UIcon
-                name="i-lucide-chevrons-up-down"
-                class="size-3 text-dimmed shrink-0"
-              />
-            </div>
-            <p class="mt-1 text-xs text-muted font-mono tabular-nums">
-              {{ fmtInt(units) }} units
-            </p>
-            <UProgress
-              :model-value="budgetUsed"
-              size="2xs"
-              color="neutral"
-              class="mt-2"
-            />
-            <p class="mt-1.5 text-xs text-muted font-mono tabular-nums">
-              {{ fmtUsd(spent) }} of {{ fmtUsd(budget) }}
-            </p>
-          </button>
-        </UDropdownMenu>
+              <p class="mt-1.5 text-xs text-muted font-mono tabular-nums">
+                {{ fmtUsd(spent) }} of {{ fmtUsd(budget) }}
+              </p>
+            </button>
+          </UDropdownMenu>
+        </ClientOnly>
 
         <UNavigationMenu
           :collapsed="collapsed"

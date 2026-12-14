@@ -34,3 +34,4 @@ verification/local/
 .env*
 vendor/
 !.env.example
+**/verification/local/

@@ -86,7 +86,9 @@ export async function uploadSource(sb, corpusId, path, { name, kind }) {
 }
 
 export async function requestIngest(sb, inngest, { corpusId, sourceId, userId, mapping }) {
-  await sb.from('sources').update({ mapping, status: 'queued' }).eq('id', sourceId)
+  // Like POST .../ingest: a source that is already ready keeps its status, so the
+  // event is a no-op re-run.
+  await sb.from('sources').update({ mapping, status: 'queued' }).eq('id', sourceId).neq('status', 'ready')
   await inngest.send({ name: 'corpus/ingest.requested', data: { corpusId, sourceId, userId } })
 }
 
