@@ -10,3 +10,4 @@ verification/local/
 .output
 .nuxt
 node_modules
+vendor/

@@ -1,7 +1,7 @@
 # UDL working v1: implementation plan
 
 **Created:** December 14, 2026 (revised the same day after three review passes)
-**Status:** Sprint 0 done (gate passed, Inngest measurement pending keys); Sprint 1 not started
+**Status:** Sprint 0 done (gate passed, Inngest measurement pending keys); Sprint 1 code complete, live checks blocked on a rejected `SUPABASE_SECRET_KEY` (see Sprint 1 results)
 **Context:** UDL is a concept doc ([CONCEPT.md](../../CONCEPT.md)) and five mocked screens. This plan turns it into something that ingests a real corpus, runs real Jev sweeps, keeps a real ledger, and lets an agent and an investigator query it.
 
 **Goal:** Upload a corpus of roughly 500k messages (or a CSV), ask a question in English, watch a priced funnel build, and end with a cited finding, with every dollar on the ledger.
@@ -12,7 +12,7 @@
 
 ## Handoff / execution notes (read first)
 
-- **Repo and runtime.** The Nuxt app is at the repo root (no `src/`, unlike cosmo). Nuxt 4, Nuxt UI 4, npm. Commands: `npm run dev` (port 3200), `npm run typecheck`, `npm run lint`, `npm run build`. No test suite yet; Sprint 1 adds vitest for pure functions only.
+- **Repo and runtime.** The Nuxt app is at the repo root (no `src/`, unlike cosmo). Nuxt 4, Nuxt UI 4, npm. Commands: `npm run dev` (port 3200), `npm run typecheck`, `npm run lint`, `npm run build`. `npm test` runs vitest (pure functions and the DuckDB sandbox).
 - **Conventions to match.** Nuxt UI dashboard primitives, neutral black-and-white theme, dense tables, monospace numbers. The existing pages under `app/pages/` are the design commitment. House conventions live in `~/claude-ops/conventions/` (`ai_sdk_usage.md`, `supabase_auth.md`, `nuxt_ui_chat.md`, `verification_artifacts.md`); read the relevant one before each sprint.
 - **Model calls.** Everything goes through the Vercel AI SDK (`ai` 7.0.133 or later) to the AI Gateway on `AI_GATEWAY_API_KEY`. No provider packages. Jev is called with `experimental_decide` and `gateway.decisionModel('typesafe-ai/jev')`. `experimental_evaluate` in older repos is a deprecated alias; do not copy it.
 - **No new vendors or accounts.** Kyle's rule for this build: nothing that needs a new account or a service outside the usual stack (Vercel, Supabase, Inngest, AI Gateway). New npm libraries are fine. If a task seems to need a new vendor, stop and find the in-stack way or defer it.
@@ -196,7 +196,7 @@ Full numbers: [spike_results.md](spike_results.md). Jev probe spend $0.135. Repe
 
 ---
 
-### Sprint 1: foundation and ingest [Not Started]
+### Sprint 1: foundation and ingest [Code complete 2026-12-14; live checks pending a valid server key]
 **Goal:** Sign in, create a corpus, upload files, see real units on the Corpus screen, delete it again.
 **Estimated effort:** 2 days.
 
@@ -221,13 +221,24 @@ Full numbers: [spike_results.md](spike_results.md). Jev probe spend $0.135. Repe
 - 1.13 vitest for the pure pieces: threading, token estimate, cost estimator, identifier whitelist. `evals/load-fixture.ts` loads the Tropicana and TechCorp fixtures (from `ragdag_playground`) through the real ingest path.
 
 #### Verification
-- [ ] An allow-listed user signs in; another email cannot sign up. With Supabase env missing, the app refuses to serve rather than falling into a demo user.
-- [ ] Enron JSON lines ingest through the messages mapping; message and thread counts are recorded; re-running ingest creates no duplicates and costs nothing.
-- [ ] A 1 GB CSV uploads and ingests without hitting body or memory limits.
-- [ ] A second user cannot see the corpus through the API, Realtime or Storage.
-- [ ] Deleting a corpus leaves no objects under its prefix and no rows.
+- [ ] An allow-listed user signs in; another email cannot sign up. With Supabase env missing, the app refuses to serve rather than falling into a demo user. *Partly verified. Missing env: the production build started with no env answers 503 with a plain-text reason on `/`, `/auth/login`, `/api/me` and `/api/corpora`. Signed out: `/` redirects to `/auth/login?redirect=/`, `/api/me` is 401. The allowlist (403 `NOT_ALLOWED`, then sign-out on the client) is in code but not exercised live: the test users could not be created (below). GoTrue sign-up itself is still open in the project; Kyle should turn it off in Auth settings.*
+- [ ] Enron JSON lines ingest through the messages mapping; message and thread counts are recorded; re-running ingest creates no duplicates and costs nothing. *Pending: the server key is rejected, so no route or Inngest function can reach Postgres or Storage. Ready to run with `scripts/load-file.mjs --mapping messages` (uploads 40 MB parts, sends the real event) and again with `--corpus-id/--source-id` for the re-run.*
+- [ ] A 1 GB CSV uploads and ingests without hitting body or memory limits. *Pending, same reason. The browser path never sends a body through a function (tus straight to Storage); a single 1 GB object additionally needs the 50 MB global upload limit raised. Server-side path ready: `scripts/make-big-csv.mjs` then `scripts/load-file.mjs` (parts, read by glob).*
+- [ ] A second user cannot see the corpus through the API, Realtime or Storage. *Pending, same reason. In place: `requireCorpus` returns 404 for a non-owner on every corpus route; RLS gives authenticated users `select` on their own corpora's rows only (Realtime applies it); the storage policy admits only the issued `raw_path` of the user's own `uploading` source and reads under their own corpora; nothing is granted to `anon`. Security advisor: no findings.*
+- [ ] Deleting a corpus leaves no objects under its prefix and no rows. *Pending, same reason. `corpus-delete` lists the prefix again after removal and fails the step if anything is left.*
 
----
+#### Sprint 1 results and deviations
+- **Blocker.** `SUPABASE_SECRET_KEY` in the local `.env` is rejected by PostgREST, Auth admin and Storage ("Invalid API key"), while the publishable key and the S3 keys work. Every live check above needs it. Fix: create a new secret key in the dashboard (API keys) and put it in `.env`, then run `scripts/test-users.mjs`, the fixture and Enron loads, and the isolation and delete checks. The probe folders (`corpora/enron-probe*`, `corpora/other-corpus`, and a test object under `corpora/_s3test/`) are still in the bucket for the same reason.
+- Checks that did run: typecheck, lint and build clean; `.output/server/duckdb_extensions/<platform>/` holds the vendored httpfs and excel; vitest 46/46 (29 sandbox cases over a local lake, including every Sprint 0 negative plus `CREATE SECRET`, `ATTACH ':memory:'`, wrapper escapes and staging reads; the CPU loop is interrupted in about 1.5 s); DuckDB through the S3 keys reads and writes the bucket; migrations 0001 to 0003 applied, security advisor clean.
+- **maxDuration per route** is not possible: Nitro builds one Vercel function. The 20 s interrupt is the guard; no query routes exist yet.
+- **File layout.** Files sit one folder deeper than the contract said: `units/<kind>/<source_id>/`, `tables/<name>/<source_id>/`, `columns/<id>/ingest-<source_id>/`, so a source's files are one prefix. Files are capped at 32 MB (not 40) because DuckDB's S3 writer sends one object and the global limit is still 50 MB.
+- **Large raw files** can be a folder of parts (`raw/<uuid>/part_NNNN.csv`), read by glob. Scripts use this for Enron and the 1 GB CSV until the global limit is raised.
+- **Thread units** exist for every thread, including single-message threads, so `parent_unit_id` always resolves. Thread ids are assigned in order of first message.
+- **Near-duplicate** is a normalised-text hash match within the source (lower-cased, punctuation and whitespace dropped); `is_duplicate` is an exact hash match across the corpus. Both are free. Ingest columns are registered with the first source's leaf unit kind.
+- **Zip** entries that are tables are skipped with a note: upload tables directly so they get a mapping.
+- **Sign-up** is closed by the allowlist in `requireUser` (every route), not in GoTrue. Local `ALLOWED_EMAILS` also lists the two `udl.test` test accounts.
+- **h3.** `@nuxt/eslint`'s config inspector hoisted h3 v2, which broke `inngest/nuxt`; h3 v1 is now a direct dependency, as in cosmo.
+- Auto-imports: the server code uses explicit imports so scripts and tests can load it outside Nitro.
 
 ### Sprint 2: sweeps, calibration and the ledger [Not Started]
 **Goal:** Write a question, sample it, set a threshold, run it over the whole corpus, and get a column.
@@ -335,7 +346,10 @@ The three unmocked frames use standard Nuxt UI pieces (modal, file upload, progr
 | `SUPABASE_S3_ENDPOINT`, `SUPABASE_S3_REGION`, `SUPABASE_S3_ACCESS_KEY_ID`, `SUPABASE_S3_SECRET_ACCESS_KEY` | yes | DuckDB access to the private bucket. Server-only. UDL has its own Supabase project, so these reach UDL's bucket and nothing else. |
 | `AI_GATEWAY_API_KEY` | yes | A key dedicated to UDL, capped |
 | `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY` | yes | A separate Inngest app in the existing account |
-| `ALLOWED_EMAILS` | yes | Who may sign in |
+| `ALLOWED_EMAILS` | yes | Who may use the app (everyone else gets 403) |
+| `SUPABASE_PROJECT_REF` | no | For `npm run db:types` only |
+| `LAKE_ROOT` | no | A local folder as the lake, for tests and experiments; refused on Vercel |
+| `UDL_INGEST_MEMORY`, `UDL_INGEST_TEMP_MAX` | no | DuckDB limits for ingest (1500MB, 400MB) |
 
 ## Rough running costs
 

@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>UDL verification</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font: 14px/1.5 -apple-system, system-ui, sans-serif; max-width: 960px; margin: 40px auto; padding: 0 20px; color: #111; }
+  h1 { font-size: 20px; } h2 { font-size: 16px; margin-top: 32px; border-top: 1px solid #ddd; padding-top: 16px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  td, th { border: 1px solid #ddd; padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #f6f6f6; } .num { font-family: ui-monospace, monospace; text-align: right; }
+  .pass { color: #0a6b2a; font-weight: 600; } .pending { color: #8a5a00; font-weight: 600; }
+  figure { margin: 16px 0; } figure img { width: 100%; border: 1px solid #ddd; } figcaption { color: #555; font-size: 13px; margin-top: 4px; }
+</style>
+</head>
+<body>
+<h1>UDL working v1: verification</h1>
+<p>Screenshots use synthetic data only. Sprint 0 has no page: no screen changed and its numbers are in <a href="../spike_results.md">spike_results.md</a>.</p>
+
+<h2>Sprint 1: foundation and ingest (2026-12-14)</h2>
+<p><strong>Live checks are pending.</strong> The local <code>SUPABASE_SECRET_KEY</code> is rejected by every Supabase API, so no route or Inngest function can reach Postgres or Storage. Everything that does not need that key was run.</p>
+
+<table>
+<tr><th>Check</th><th>Result</th><th>Numbers / notes</th></tr>
+<tr><td>Typecheck, lint, build</td><td class="pass">pass</td><td>Build bundles vendored <code>httpfs</code> and <code>excel</code> under <code>.output/server/duckdb_extensions/</code></td></tr>
+<tr><td>vitest</td><td class="pass">46 / 46</td><td>17 pure-function tests (threading, tokens, cost estimator, identifiers, budget guard, ground-truth stripping); 29 DuckDB sandbox tests over a local lake</td></tr>
+<tr><td>Threading speed</td><td class="pass">pass</td><td class="num">200,000 messages under 3 s</td></tr>
+<tr><td>Sandbox: runaway CPU loop</td><td class="pass">interrupted</td><td class="num">about 1.5 s</td></tr>
+<tr><td>Missing Supabase env</td><td class="pass">503</td><td>Production build with an empty environment: <code>/</code>, <code>/auth/login</code>, <code>/api/me</code>, <code>/api/corpora</code> all 503 with a plain-text reason</td></tr>
+<tr><td>Signed-out visitor</td><td class="pass">pass</td><td><code>/</code> → 302 to <code>/auth/login?redirect=/</code>; <code>/api/me</code> → 401</td></tr>
+<tr><td>Security advisor</td><td class="pass">clean</td><td>0 findings after migrations 0001 to 0003</td></tr>
+<tr><td>Allowlist (another email gets nothing)</td><td class="pending">pending</td><td>Needs the test users, which need the server key</td></tr>
+<tr><td>Enron via messages mapping; re-run is a no-op</td><td class="pending">pending</td><td>Script ready: <code>scripts/load-file.mjs --mapping messages</code></td></tr>
+<tr><td>1 GB CSV</td><td class="pending">pending</td><td>Server-side path ready (<code>make-big-csv.mjs</code>, <code>load-file.mjs</code>); the browser path for one 1 GB object also needs the 50 MB global upload limit raised</td></tr>
+<tr><td>Second user isolation (API, Realtime, Storage)</td><td class="pending">pending</td><td>Needs the second test user</td></tr>
+<tr><td>Delete leaves no objects or rows</td><td class="pending">pending</td><td>Needs the server key</td></tr>
+</table>
+
+<figure>
+  <img src="s1-login.webp" alt="UDL sign-in page">
+  <figcaption>Sign-in. Every page except <code>/auth/**</code> redirects here when signed out. There is no sign-up link; the server answers 403 to any email not on <code>ALLOWED_EMAILS</code>.</figcaption>
+</figure>
+</body>
+</html>

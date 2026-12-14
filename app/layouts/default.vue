@@ -13,7 +13,29 @@ const links: NavigationMenuItem[][] = [[
   { label: 'Findings', icon: 'i-lucide-flag', badge: findingCounts.total }
 ]]
 
-const budgetUsed = computed(() => Math.round(spend.total / corpus.budget * 100))
+// The corpus card reads live data (Sprint 1); the Findings badge is still the mock until Sprint 3.
+const { list, current, select } = useCorpora()
+const currentId = computed(() => current.value?.id ?? null)
+const { data: overview } = useCorpusOverview(currentId)
+const units = computed(() => {
+  const c = overview.value?.unitCounts
+  return c ? c.message + c.page + c.row : 0
+})
+const spent = computed(() => (overview.value?.spend.total_usd ?? 0) + (overview.value?.spend.running_est_usd ?? 0))
+const budget = computed(() => overview.value?.corpus.budget_usd ?? 0)
+const budgetUsed = computed(() => (budget.value ? Math.min(100, Math.round(spent.value / budget.value * 100)) : 0))
+const corpusItems = computed(() => [
+  (list.data.value ?? []).map(c => ({ label: c.name, icon: c.id === currentId.value ? 'i-lucide-check' : 'i-lucide-archive', onSelect: () => select(c.id) }))
+])
+
+const user = useSupabaseUser()
+const supabase = useSupabaseClient()
+const email = computed(() => (user.value as { email?: string } | null)?.email ?? '')
+const initials = computed(() => email.value.slice(0, 2).toUpperCase())
+async function signOut() {
+  await supabase.auth.signOut()
+  await navigateTo('/auth/login')
+}
 </script>
 
 <template>
@@ -44,30 +66,40 @@ const budgetUsed = computed(() => Math.round(spend.total / corpus.budget * 100))
       </template>
 
       <template #default="{ collapsed }">
-        <div
-          v-if="!collapsed"
-          class="rounded-md border border-default bg-default px-2.5 py-2"
+        <UDropdownMenu
+          v-if="!collapsed && current"
+          :items="corpusItems"
+          :content="{ align: 'start' }"
         >
-          <div class="flex items-center gap-1.5">
-            <UIcon
-              name="i-lucide-archive"
-              class="size-3.5 text-muted shrink-0"
+          <button
+            type="button"
+            class="w-full text-left rounded-md border border-default bg-default px-2.5 py-2 hover:bg-elevated/50"
+          >
+            <div class="flex items-center gap-1.5">
+              <UIcon
+                name="i-lucide-archive"
+                class="size-3.5 text-muted shrink-0"
+              />
+              <span class="text-xs font-medium text-highlighted truncate flex-1">{{ current.name }}</span>
+              <UIcon
+                name="i-lucide-chevrons-up-down"
+                class="size-3 text-dimmed shrink-0"
+              />
+            </div>
+            <p class="mt-1 text-xs text-muted font-mono tabular-nums">
+              {{ fmtInt(units) }} units
+            </p>
+            <UProgress
+              :model-value="budgetUsed"
+              size="2xs"
+              color="neutral"
+              class="mt-2"
             />
-            <span class="text-xs font-medium text-highlighted truncate">{{ corpus.name }}</span>
-          </div>
-          <p class="mt-1 text-xs text-muted font-mono tabular-nums">
-            {{ fmtInt(corpus.units) }} units
-          </p>
-          <UProgress
-            :model-value="budgetUsed"
-            size="2xs"
-            color="neutral"
-            class="mt-2"
-          />
-          <p class="mt-1.5 text-xs text-muted font-mono tabular-nums">
-            {{ fmtUsd(spend.total) }} of {{ fmtUsd(corpus.budget) }}
-          </p>
-        </div>
+            <p class="mt-1.5 text-xs text-muted font-mono tabular-nums">
+              {{ fmtUsd(spent) }} of {{ fmtUsd(budget) }}
+            </p>
+          </button>
+        </UDropdownMenu>
 
         <UNavigationMenu
           :collapsed="collapsed"
@@ -91,13 +123,21 @@ const budgetUsed = computed(() => Math.round(spend.total / corpus.budget * 100))
           :class="collapsed ? 'flex-col' : ''"
         >
           <UAvatar
-            :text="INVESTIGATOR.initials"
+            :text="initials"
             size="xs"
           />
           <span
             v-if="!collapsed"
             class="text-xs text-default truncate flex-1"
-          >{{ INVESTIGATOR.name }}</span>
+          >{{ email }}</span>
+          <UButton
+            icon="i-lucide-log-out"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            aria-label="Sign out"
+            @click="signOut"
+          />
           <UColorModeButton
             size="xs"
             color="neutral"

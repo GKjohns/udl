@@ -4,7 +4,7 @@ An investigator's workbench for very large piles of unstructured documents.
 
 An analyst with a data warehouse can ask a question, look at the answer and ask the next one, for cents each. UDL is an attempt to give an investigator the same loop over millions of emails, scans and photos: a small set of operators on a cost ladder, a price quoted before anything runs, and a decision model cheap enough to look at every document.
 
-**Status: concept, screen mocks and an implementation plan.** Nothing here runs against a real corpus yet.
+**Status: Sprint 1 of the [implementation plan](internal_docs/20261214_working_v1/implementation_plan.md).** Sign-in, corpora, uploads, ingest into a Parquet lake and the Corpus screen are real. The investigation, sweep, evidence and ledger screens are still mocks.
 
 ## The idea
 
@@ -25,7 +25,8 @@ Three rules keep it honest: quote before running, sample before sweeping, and au
 
 - [CONCEPT.md](CONCEPT.md): the full write-up. The cost ladder, where a decision model fits and where it fails, columns, units, comparing documents with each other, and where agents do and don't belong.
 - [The implementation plan](internal_docs/20261214_working_v1/implementation_plan.md): how this becomes a working app. Parquet files queried by DuckDB, Postgres for the control plane, Inngest for sweeps, on Vercel and Supabase.
-- A Nuxt app with five mocked screens and hard-coded data from a fictional corpus.
+- A Nuxt app: the Corpus screen reads live data; the other four screens are mocks with hard-coded data from a fictional corpus.
+- [Architecture](internal_docs/architecture.md): the lake contract, tables and how ingest works.
 
 ## Screens
 
@@ -37,17 +38,23 @@ Three rules keep it honest: quote before running, sample before sweeping, and au
 | `/evidence` | A unit in context, its conflicts and the findings it supports |
 | `/ledger` | Every operation and what it cost |
 
-## Run the mocks
+## Run it yourself
+
+You need Node 22, a Supabase project (Pro, for multi-GB files) and an Inngest account; the dev server runs Inngest locally without keys.
+
+1. `npm install`, then `cp .env.example .env` and fill it in. `ALLOWED_EMAILS` lists who may use the app.
+2. In Supabase: create a private bucket named `lake`, create Storage S3 access keys (server-only), and raise the global upload limit if you want single files over 50 MB. Turn off public sign-ups in Auth settings; the allowlist also blocks everyone else.
+3. Apply `db_migrations/*.sql` in order (see `db_migrations/README.md`), then `npm run db:types`.
+4. Create your user in Supabase Auth, then run `npm run dev` and, in a second terminal, `npm run dev:inngest`.
+5. Open http://localhost:3200, sign in, create a corpus and upload files.
+
+To load a big file without the browser (the Enron email set as JSON lines, or a generated 1 GB CSV from `scripts/make-big-csv.mjs`):
 
 ```bash
-npm install
+node --env-file=.env scripts/load-file.mjs --email you@example.com --file data/enron.jsonl --corpus Enron --mapping messages
 ```
 
-```bash
-npm run dev
-```
-
-Then open http://localhost:3200. No environment variables or accounts are needed for the mocks.
+Synthetic fixtures from the `ragdag_playground` repo load the same way: `RAGDAG_DIR=../ragdag_playground npm run fixture:load -- --email you@example.com --fixture tropicana`.
 
 ## Built with
 
