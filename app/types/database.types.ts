@@ -77,6 +77,7 @@ export type Database = {
           column_id: string
           corpus_id: string
           created_at: string
+          draw: number
           label: boolean | null
           p: number | null
           unit_id: number
@@ -87,6 +88,7 @@ export type Database = {
           column_id: string
           corpus_id: string
           created_at?: string
+          draw?: number
           label?: boolean | null
           p?: number | null
           unit_id: number
@@ -96,6 +98,7 @@ export type Database = {
           column_id?: string
           corpus_id?: string
           created_at?: string
+          draw?: number
           label?: boolean | null
           p?: number | null
           unit_id?: number
@@ -769,11 +772,13 @@ export type Database = {
           chunk_no: number
           corpus_id: string
           cost_usd: number
+          failed_units: number
           finished_at: string | null
           first_row: number
           input_tokens: number
           last_error: string | null
           last_row: number
+          staging_path: string | null
           started_at: string | null
           status: string
           sweep_id: string
@@ -786,11 +791,13 @@ export type Database = {
           chunk_no: number
           corpus_id: string
           cost_usd?: number
+          failed_units?: number
           finished_at?: string | null
           first_row: number
           input_tokens?: number
           last_error?: string | null
           last_row: number
+          staging_path?: string | null
           started_at?: string | null
           status?: string
           sweep_id: string
@@ -802,11 +809,13 @@ export type Database = {
           chunk_no?: number
           corpus_id?: string
           cost_usd?: number
+          failed_units?: number
           finished_at?: string | null
           first_row?: number
           input_tokens?: number
           last_error?: string | null
           last_row?: number
+          staging_path?: string | null
           started_at?: string | null
           status?: string
           sweep_id?: string
@@ -839,47 +848,68 @@ export type Database = {
       }
       sweeps: {
         Row: {
+          chunk_size: number
+          chunks_total: number
           column_ids: string[]
           corpus_id: string
           created_at: string
+          created_by: string | null
+          error: string | null
           est_cost_usd: number
           finished_at: string | null
           id: string
+          mean_tokens: number | null
           observed_rps: number | null
+          op_id: string | null
           started_at: string | null
           status: string
           target_set_id: string | null
+          targets_path: string | null
           throttle_count: number
           unit_kind: string
           units_total: number
         }
         ComputedFields: never
         Insert: {
+          chunk_size?: number
+          chunks_total?: number
           column_ids?: string[]
           corpus_id: string
           created_at?: string
+          created_by?: string | null
+          error?: string | null
           est_cost_usd?: number
           finished_at?: string | null
           id?: string
+          mean_tokens?: number | null
           observed_rps?: number | null
+          op_id?: string | null
           started_at?: string | null
           status?: string
           target_set_id?: string | null
+          targets_path?: string | null
           throttle_count?: number
           unit_kind: string
           units_total?: number
         }
         Update: {
+          chunk_size?: number
+          chunks_total?: number
           column_ids?: string[]
           corpus_id?: string
           created_at?: string
+          created_by?: string | null
+          error?: string | null
           est_cost_usd?: number
           finished_at?: string | null
           id?: string
+          mean_tokens?: number | null
           observed_rps?: number | null
+          op_id?: string | null
           started_at?: string | null
           status?: string
           target_set_id?: string | null
+          targets_path?: string | null
           throttle_count?: number
           unit_kind?: string
           units_total?: number
@@ -898,6 +928,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "findings_cost"
             referencedColumns: ["corpus_id"]
+          },
+          {
+            foreignKeyName: "sweeps_op_id_fkey"
+            columns: ["op_id"]
+            isOneToOne: false
+            referencedRelation: "ops"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "sweeps_target_set_id_fkey"

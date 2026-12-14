@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { normalizeMessageId, normalizeSubject, threadMessages } from '../shared/utils/threading'
 import { estimateTokens, makePreview, PREVIEW_CHARS } from '../shared/utils/tokens'
-import { estimateScanCostUsd, estimateSweepCostUsd, JEV_USD_PER_MTOK } from '../shared/utils/pricing'
+import { estimateScanCostUsd, estimateSweepCostUsd, JEV_USD_PER_MTOK, jevCostUsd } from '../shared/utils/pricing'
 import { isSafeIdentifier, quoteColumnName, quoteIdentifier, quoteLiteral, toTableName } from '../shared/utils/identifiers'
 import { assertWithinBudget, BudgetExceededError } from '../server/utils/ops'
 import { stripPrivateKeys } from '../server/ingest/units'
@@ -79,8 +79,10 @@ describe('token estimate and preview', () => {
 
 describe('cost estimator', () => {
   it('prices one question over N units at the Jev rate', () => {
-    // 1M units of 600 tokens + 30 framing = 630M tokens
-    expect(estimateSweepCostUsd({ units: 1_000_000, meanUnitTokens: 600 })).toBeCloseTo(630 * JEV_USD_PER_MTOK, 6)
+    // 1M units of 600 tokens: 600 x 1.1 + 340 framing = 1,000M tokens
+    expect(estimateSweepCostUsd({ units: 1_000_000, meanUnitTokens: 600 })).toBeCloseTo(1000 * JEV_USD_PER_MTOK, 6)
+    // two reporting tags on each of 200 calls: the gateway's $0.000075 per tag per request
+    expect(jevCostUsd(293_573, 200, 2)).toBeCloseTo(0.042330066, 6)
   })
   it('adds a small amount per extra question, not a full re-read', () => {
     const one = estimateSweepCostUsd({ units: 1000, meanUnitTokens: 700 })

@@ -16,7 +16,7 @@
 </head>
 <body>
 <h1>UDL working v1: verification</h1>
-<p>Screenshots use synthetic data only. Sprint 0 has no page: no screen changed and its numbers are in <a href="../spike_results.md">spike_results.md</a>.</p>
+<p>Committed screenshots use synthetic data only. Sprint 0 has no page: no screen changed and its numbers are in <a href="../spike_results.md">spike_results.md</a>.</p>
 
 <h2>Sprint 1: foundation and ingest (2026-12-14)</h2>
 <p>All five checks pass, run locally against the real Supabase project and the Inngest dev server (not yet on Vercel). Screenshots use synthetic data; the Enron run is reported as aggregates only.</p>
@@ -46,6 +46,38 @@
 <figure>
   <img src="s1-corpus.webp" alt="Corpus screen after ingest">
   <figcaption>The Corpus screen on live data: 79,811 row units from the 30 MB CSV, the table, two free ingest columns, $0 spent of a $25 budget. Synthetic data.</figcaption>
+</figure>
+
+<h2>Sprint 2: sweeps, calibration and the ledger (2026-12-14)</h2>
+<p>Run locally against the real Supabase project, the Inngest dev server and the AI Gateway (not yet on Vercel). Five checks pass, the calibration check is half met, one waits on production Inngest. Enron results are aggregates only; its screenshot is in the gitignored <code>local/</code> folder. Eval files: <a href="../../../evals/RESULTS.md">evals/RESULTS.md</a>.</p>
+
+<table>
+<tr><th>Check</th><th>Result</th><th>Numbers / notes</th></tr>
+<tr><td>Full Enron boolean sweep, one row per target</td><td class="pass">pass</td><td class="num">225,411 threads; quote $13.32, actual $13.58; about 107 min, 35.4 units/s, 33 throttled calls, 113 chunks. 99 overlong threads were filled by two follow-up sweeps ($0.095). Column: 225,411 rows, 225,411 distinct</td></tr>
+<tr><td>Ledger within 2% of the gateway</td><td class="pass">pass</td><td class="num">20:00-22:00 UTC: ledger $13.5776 vs gateway $13.5878 (-0.075%); tokens 323.28M vs 323.52M (-0.075%). <a href="../../../evals/results/reconcile-gateway-enron-sweep-2026-12-14.json">reconcile-gateway-enron-sweep-2026-12-14.json</a></td></tr>
+<tr><td>Kill a chunk mid-run</td><td class="pass">pass</td><td>Fault injection killed chunk 1 after 8 units; it was retried and the sweep finished: 43 rows, 43 distinct, equal to targets</td></tr>
+<tr><td>Cancelled sweep leaves nothing queryable</td><td class="pass">pass</td><td>No <code>lake_files</code> row, 0 staging and 0 column objects, column back to <code>sampling</code></td></tr>
+<tr><td>Cancel stops spend; second sweep refused</td><td class="pass">pass</td><td>Running chunks stop within 2 s; the first Enron attempt stopped at 13,951 threads with 107 chunks never run. Second sweep: 409</td></tr>
+<tr><td>Same question again costs $0</td><td class="pass">pass</td><td><code>cached: true</code>, a $0 op with <code>saved_usd</code> = the column's cost</td></tr>
+<tr><td>TechCorp calibration inside the truth interval</td><td class="pending">half</td><td class="num">20 labels: precision 0.76 (0.50-0.91), recall 1.00 (0.71-1.00). Truth: precision 0.64 (0.47-0.78), recall 0.91 (0.73-0.98). Precision inside; recall just above. Truth inside the readout's intervals: both. <a href="../../../evals/results/sweep-accuracy-techcorp-action_required-2026-12-14.json">sweep-accuracy JSON</a></td></tr>
+<tr><td>Budget refusal; gateway 402 stops a sweep</td><td class="pass">pass</td><td>$1 budget: 402 "needs about $1.45". Simulated 402: one attempt, no retry, <code>budget_exceeded</code></td></tr>
+<tr><td>Other apps' Inngest crons on time</td><td class="pending">pending</td><td>Needs the production Inngest account; sweep chunks use an account-scoped concurrency key limited to 2</td></tr>
+<tr><td>Jev against a small LLM</td><td>measured</td><td class="num">43 TechCorp messages, gpt-6-luna: agreement 0.88, Jev repeat flips 0/43, accuracy 0.67 vs 0.60; $0.0008 vs $0.0020 untagged. <a href="../../../evals/results/jev-vs-llm-techcorp-action-2026-12-14.json">jev-vs-llm JSON</a></td></tr>
+<tr><td>Typecheck, lint, build, vitest</td><td class="pass">pass</td><td>61 / 61 tests</td></tr>
+<tr><td>Spend</td><td>$16.79</td><td class="num">Of a $60 cap. Enron sweep $13.58, cancelled attempt $2.90 (about $2.09 of it gateway tag fees, now avoided), the rest about $0.31</td></tr>
+</table>
+
+<figure>
+  <img src="s2-builder.webp" alt="Sweep builder with a sample, labels, threshold readout and quote">
+  <figcaption>The sweep builder on live data: TechCorp <code>action_required</code>, 43 sampled messages sorted nearest the threshold, 20 labelled. The readout gives precision 0.76 and recall 1.00 with Wilson ranges. Every unit is answered, so Run says $0. Synthetic data.</figcaption>
+</figure>
+<figure>
+  <img src="s2-sweep-done.webp" alt="Finished sweep page">
+  <figcaption>The sweep page after a run: progress, cost against the quote, observed rate, tokens, throttles, chunks. While a sweep is open the same page updates through Realtime and has a Cancel button. Synthetic data.</figcaption>
+</figure>
+<figure>
+  <img src="s2-ledger.webp" alt="Ledger screen">
+  <figcaption>The Ledger reads <code>ops</code>: spend by rung, cache savings, actual against estimate (408% here because early test runs paid gateway tag fees), and one row per paid call. Synthetic data.</figcaption>
 </figure>
 </body>
 </html>

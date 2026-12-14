@@ -35,3 +35,6 @@ verification/local/
 vendor/
 !.env.example
 **/verification/local/
+
+# Local test-account credentials for agents (localhost only)
+.claude/*.local.json

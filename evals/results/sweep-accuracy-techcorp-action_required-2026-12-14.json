@@ -1,0 +1,79 @@
+{
+  "eval": "sweep-accuracy",
+  "date": "2026-12-14T19:55:24.763Z",
+  "fixture": "techcorp",
+  "field": "actionRequired",
+  "corpus": "52b68c41-b9ed-4b8c-a2c6-7ca92d03850b",
+  "column": {
+    "name": "action_required",
+    "question": "Does this message ask someone to do something, make a decision, or respond?",
+    "unit_kind": "message",
+    "model": "typesafe-ai/jev",
+    "model_version": "typesafe-ai/jev",
+    "cost_usd": 0.00863,
+    "note": "cost includes $0.00765 of gateway tag fees (2 tags per call); untagged it would be $0.00098"
+  },
+  "threshold": 0.5,
+  "full": {
+    "n": 43,
+    "tp": 21,
+    "fp": 12,
+    "fn": 2,
+    "tn": 8,
+    "precision": 0.6363636363636364,
+    "recall": 0.9130434782608695,
+    "accuracy": 0.6744186046511628,
+    "auc": 0.6793478260869565
+  },
+  "calibration": {
+    "labelled": 20,
+    "readout": {
+      "precision": {
+        "value": 0.7626262626262628,
+        "lo": 0.4977039001472612,
+        "hi": 0.9124121034109016
+      },
+      "recall": {
+        "value": 1,
+        "lo": 0.7101080771973718,
+        "hi": 1
+      },
+      "raw": {
+        "tp": 12,
+        "fp": 5,
+        "fn": 0,
+        "tn": 3
+      }
+    },
+    "server": {
+      "threshold": 0.5,
+      "precision": {
+        "value": 0.7626262626262628,
+        "lo": 0.4977039001472612,
+        "hi": 0.9124121034109016
+      },
+      "recall": {
+        "value": 1,
+        "lo": 0.7101080771973718,
+        "hi": 1
+      },
+      "labelled": 20
+    },
+    "fullTruthInterval": {
+      "precision": {
+        "value": 0.6363636363636364,
+        "lo": 0.46615872621534094,
+        "hi": 0.7781303383204013
+      },
+      "recall": {
+        "value": 0.9130434782608695,
+        "lo": 0.7320359570190598,
+        "hi": 0.9758205045927666
+      }
+    },
+    "precisionInside": true,
+    "recallInside": false,
+    "truthInsideReadoutPrecision": true,
+    "truthInsideReadoutRecall": true
+  }
+}

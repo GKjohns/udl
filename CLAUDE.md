@@ -19,11 +19,12 @@ Node 22. The Nuxt app is at the repo root (no `src/`).
 
 ## Layout
 
-- `app/`: pages (`/` Corpus is live; investigation, sweeps, evidence, ledger are still mocks on `app/utils/mock.ts`), `auth/` pages, `composables/useCorpus.ts`, modals.
-- `server/api/`: `me`, `corpora` (list, create, overview, delete), `corpora/:id/sources` (issue upload path, uploaded, schema, ingest), `inngest`.
-- `server/utils/`: `lake.ts` (DuckDB, the only SQL engine over corpus data), `ops.ts` (ledger and budget), `auth.ts`, `env.ts`, `limits.ts`, `storage.ts`, `errorCapture.ts`.
+- `app/`: pages (`/` Corpus, `/sweeps/new`, `/sweeps/:id` and `/ledger` are live; investigation and evidence are still mocks on `app/utils/mock.ts`), `auth/` pages, `composables/useCorpus.ts`, modals.
+- `server/api/`: `me`, `corpora` (list, create, overview, delete), `corpora/:id/sources` (issue upload path, uploaded, schema, ingest), `corpora/:id/sweeps` (sample, run, progress, cancel), `corpora/:id/columns` (detail, threshold, labels), `corpora/:id/ledger`, `inngest`.
+- `server/sweeps/`: sample, run, chunk and finalize logic behind the Inngest `sweep-*` functions.
+- `server/utils/`: `lake.ts` (DuckDB, the only SQL engine over corpus data), `ops.ts` (ledger and budget), `jev.ts` (one Jev call), `pool.ts` (the paced pool), `auth.ts`, `env.ts`, `limits.ts`, `storage.ts`, `errorCapture.ts`.
 - `server/ingest/`: loaders (`raw.ts`, `documents.ts`), unit writers (`units.ts`), the phased pipeline (`ingest.ts`).
-- `server/inngest/functions/`: `corpus-ingest`, `corpus-delete`, `lake-cleanup`.
+- `server/inngest/functions/`: `corpus-ingest`, `corpus-delete`, `lake-cleanup`, `sweep-run`, `sweep-chunk`, `sweep-finalize`.
 - `shared/`: types and pure utils (threading, tokens, pricing, identifiers) used by both sides.
 - `db_migrations/`: plain SQL, see its README.
 
@@ -36,6 +37,10 @@ Node 22. The Nuxt app is at the repo root (no `src/`).
 
 ## Invariants
 
-1. **Every paid call goes through `server/utils/ops.ts`**: `checkBudget` before, `startOp` when it starts, `finishOp` or `failOp` exactly once.
+1. **Every paid call goes through `server/utils/ops.ts`**: `checkBudget` before, `startOp` when it starts, `finishOp` or `failOp` exactly once. No gateway reporting tags on model calls: the gateway bills $0.000075 per tag per request.
 2. **Registered lake files are immutable.** A file is queryable only once it has a `lake_files` row, and is never rewritten after. Work in progress lives under `_staging/`.
 3. **Agent and user SQL runs only through `lake.ts` `query()`**: a locked DuckDB instance per corpus and a guard that accepts exactly one prepared SELECT.
+
+## Local test accounts
+
+Agents may sign in to the local app (http://localhost:3200) on their own. Credentials for three test users live in `.claude/test-accounts.local.json` (gitignored; `udl-test-a` and `udl-test-b` are allow-listed, `udl-test-c` is not). Regenerate them with `node --env-file=.env scripts/test-users.mjs`. Localhost only: never use them against a deployment, and never commit or paste them.

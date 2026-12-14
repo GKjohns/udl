@@ -23,4 +23,6 @@ for (const email of emails) {
 }
 mkdirSync('data', { recursive: true })
 writeFileSync('data/test-users.json', JSON.stringify(out, null, 2))
-console.log('credentials written to data/test-users.json')
+mkdirSync('.claude', { recursive: true })
+writeFileSync('.claude/test-accounts.local.json', JSON.stringify({ note: 'Localhost test accounts for UDL. Sign in at http://localhost:3200/auth/login. a and b are allow-listed; c is not (refusal check).', accounts: out }, null, 2))
+console.log('credentials written to data/test-users.json and .claude/test-accounts.local.json')

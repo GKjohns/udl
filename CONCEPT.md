@@ -10,7 +10,7 @@ Status: concept and screen mocks. Nothing here runs against a real corpus yet.
 
 Treat the corpus as a table whose rows are units of text or image (a page, a message, a thread, a photo). Every question the investigator asks becomes a plan built from a small set of operators. The operators sit on a cost ladder, from free (regex, metadata) to very cheap (a decision model that looks at every unit) to expensive (a large model reading a few hundred survivors, or an agent chasing a lead). The system quotes a price before it runs anything, runs the cheap rungs first, and saves every answer as a column on the table. The corpus gets cheaper to question the more it is questioned.
 
-## Why now: a decision model that costs $26 per million documents
+## Why now: a decision model that costs about $40 per million documents
 
 Until recently the ladder had a missing rung. Regex is free but literal. An LLM understands, but reading a million documents costs real money for one yes/no question. Embeddings sit between, and they are good at "about the same thing" and bad at "does this document claim X".
 
@@ -26,7 +26,7 @@ Jev (TypeSafe AI, `typesafe-ai/jev` on the Vercel AI Gateway) fills that rung. I
 | Many questions per request | 144 ms for 1 question, 151 ms for 45 on the same page | TypeSafe demo |
 | Accuracy | 81.0% on Banking77 vs 84.4% for a frontier model, at about 1/20 the cost | OpenRouter benchmark |
 
-At roughly 600 tokens per unit, one question over one million units costs about $26 (derived from the price, not quoted by anyone). "Find every post where dogs are discussed, whether or not the word dog appears" becomes something you can afford to ask of everything.
+At roughly 600 tokens per unit, one question over one million units costs about $42. Measured in December 2026: Jev bills about 1.1 times the unit's own tokens plus about 340 tokens of overhead per request, so a 600-token unit is billed as about 1,000 tokens. The overhead is paid once per request however many questions it carries (each extra question adds about 17 tokens), so bundling several questions into one request is the main cost lever: ten questions over a million units cost about $49, not $420. Gateway reporting tags cost extra ($0.000075 per tag per request, more than the tokens of a short unit), so sweeps send none. "Find every post where dogs are discussed, whether or not the word dog appears" becomes something you can afford to ask of everything.
 
 What it is bad at shapes the design as much as what it is good at:
 
@@ -45,7 +45,7 @@ Every operator belongs to a rung. The planner's job is to answer the question us
 |---|---|---|---|
 | 0. Free | SQL over metadata and existing columns, regex, lexical search | dates, senders, file types, exact names, Bates numbers, anything already labelled | $0 |
 | 1. Embeddings | vector search, clustering, near-duplicate detection | "more like this", topic maps, candidate generation for pairs | paid once at ingest |
-| 2. Sweep | Jev over every unit in a set: boolean, choice or score | "is this about X", "which of these 12 categories", "how hostile is this, 1 to 5", "is there a signature on this page" | about $26 per question, less when questions share a pass |
+| 2. Sweep | Jev over every unit in a set: boolean, choice or score | "is this about X", "which of these 12 categories", "how hostile is this, 1 to 5", "is there a signature on this page" | about $42 per question for 600-token units, far less per question when several share a request |
 | 3. Read | a small LLM extracts structured facts from each survivor | who, what, when, amounts, claims made | dollars per thousand units |
 | 4. Investigate | an agent with tools works a hypothesis over a small set and returns findings with citations | "did anyone know before the 14th", contradiction checks, timelines | dollars per run |
 | 5. Human | the investigator reads and judges | everything that matters | their time |
@@ -133,7 +133,7 @@ The mocks in this repo use a fictional corpus, the Tropicana Island Papers: 1.2 
 
 ## Open questions
 
-1. ~~How is a multi-question Jev request billed, and what rate limit does a single organisation get?~~ Measured on Enron (December 2026): the unit's text is billed once per request, so 10 questions cost 1.21 times one (about 17 tokens per extra question). The AI Gateway allows 3,000 Jev requests a minute (50 per second); short bursts reach 500 per second and then hit a 429. So a million units takes about six hours whatever the width, for about $26 per question, and the case for asking many questions in one pass is stronger than the design assumed. Repeat calls flipped on 0.8% of 500 units, lower than the 3% seen earlier.
+1. ~~How is a multi-question Jev request billed, and what rate limit does a single organisation get?~~ Measured on Enron (December 2026): the unit's text is billed once per request, so 10 questions cost 1.21 times one (about 17 tokens per extra question). The AI Gateway allows 3,000 Jev requests a minute (50 per second); short bursts reach 500 per second and then hit a 429. So a million units takes about six hours whatever the width. Sprint 2 later measured a fixed overhead of about 340 billed tokens per request (one question over a million 600-token units is about $42), which makes the case for asking many questions in one pass stronger still. Repeat calls flipped on 0.8% of 500 units, lower than the 3% seen earlier.
 2. How good is Jev on images of scanned pages compared with OCR followed by text? If it is good, some columns can skip OCR entirely.
 3. ~~Storage.~~ Decided for v1: the corpus lives as immutable Parquet files in object storage, queried by DuckDB inside the app's serverless functions, with Postgres holding only the control plane. Measured on Enron's 517,401 messages: a regex over every message takes 3.8 seconds, a join of two label columns 0.23 seconds and a single-message lookup 0.06 seconds, once each function keeps one DuckDB instance per corpus warm (a fresh instance per request was 5 to 20 times slower at the tail). The same engine pointed at a folder is the local-first mode for corpora that must not leave a machine. No vector index yet.
 4. How small can the calibration sample be before the precision estimate is useless? The published guidance says 100 to 200 labels.

@@ -454,6 +454,8 @@ export interface IngestSession {
   tempPath: (name: string) => string
   /** COPY a SELECT to Parquet files under dirRel; returns the files written with stats. */
   writeParquet: (selectSql: string, dirRel: string, opts?: { filePrefix?: string, hasUnitId?: boolean, rowGroupSize?: number }) => Promise<WrittenFile[]>
+  /** COPY a SELECT to exactly one Parquet file at rel (overwriting it: staging only). Returns its stats. */
+  writeParquetFile: (selectSql: string, rel: string, opts?: { rowGroupSize?: number }) => Promise<WrittenFile>
 }
 
 /**
@@ -486,6 +488,15 @@ export async function withIngestSession<T>(corpusId: string, fn: (s: IngestSessi
         out.push({ path: keyFromUri(f), rows: Number(s.n), bytes: Number(s.bytes ?? 0), min_unit: s.lo == null ? null : Number(s.lo), max_unit: s.hi == null ? null : Number(s.hi) })
       }
       return out
+    },
+    writeParquetFile: async (selectSql, rel, opts = {}) => {
+      if (!/\.parquet$/.test(rel)) throw new LakeError('writeParquetFile needs a .parquet path', 'CONFIG')
+      const file = uri(rel)
+      if (isLocalLake()) mkdirSync(dirname(file), { recursive: true })
+      await exec(conn, `COPY (${selectSql}) TO ${quoteLiteral(file)} (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE ${opts.rowGroupSize ?? UNIT_ROW_GROUP_SIZE})`)
+      const stats = await rows<{ n: string, lo: string | null, hi: string | null, bytes: string | null }>(conn, `SELECT count(*) AS n, min(unit_id) AS lo, max(unit_id) AS hi, (SELECT file_size_bytes FROM parquet_file_metadata(${quoteLiteral(file)})) AS bytes FROM read_parquet(${quoteLiteral(file)})`)
+      const s0 = stats[0]!
+      return { path: keyFromUri(file), rows: Number(s0.n), bytes: Number(s0.bytes ?? 0), min_unit: s0.lo == null ? null : Number(s0.lo), max_unit: s0.hi == null ? null : Number(s0.hi) }
     }
   }
   try {

@@ -2,3 +2,4 @@
 export { corpusIngest } from './corpus-ingest'
 export { corpusDelete } from './corpus-delete'
 export { lakeCleanup } from './lake-cleanup'
+export { sweepRun, sweepChunk, sweepFinalize } from './sweep'

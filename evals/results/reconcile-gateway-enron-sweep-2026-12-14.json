@@ -1,0 +1,28 @@
+{
+  "eval": "reconcile-gateway",
+  "date": "2026-12-14T21:51:12.605Z",
+  "window": {
+    "since": "2026-12-14T20:00:00.000Z",
+    "until": "2026-12-14T21:59:59.000Z",
+    "tag": null,
+    "sweep": null,
+    "corpus": null,
+    "model": "typesafe-ai/jev"
+  },
+  "ledger": {
+    "ops": 1,
+    "cost_usd": 13.577574,
+    "input_tokens": 323275529
+  },
+  "gateway": {
+    "hours": 2,
+    "cost_usd": 13.587769062,
+    "market_cost_usd": 13.587769062,
+    "input_tokens": 323518311,
+    "requests": 225800
+  },
+  "costDiff": -0.000750311692337424,
+  "tokenDiff": -0.000750442839694474,
+  "tolerance": 0.02,
+  "pass": true
+}

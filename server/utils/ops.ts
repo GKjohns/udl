@@ -40,23 +40,32 @@ export function assertWithinBudget(spend: CorpusSpend, estimated: number) {
 
 export async function corpusSpend(corpusId: string): Promise<CorpusSpend> {
   const sb = serviceClient()
-  const [corpus, ops, chunks] = await Promise.all([
+  const [corpus, ops, open] = await Promise.all([
     sb.from('corpora').select('budget_usd').eq('id', corpusId).single(),
     sb.from('ops').select('status, cost_usd, est_cost_usd, sweep_id').eq('corpus_id', corpusId).in('status', ['running', 'done', 'error', 'cancelled']),
-    sb.from('sweep_chunks').select('cost_usd, status').eq('corpus_id', corpusId).eq('status', 'running')
+    sb.from('sweeps').select('id').eq('corpus_id', corpusId).in('status', ['queued', 'running', 'finalizing'])
   ])
-  if (corpus.error || ops.error || chunks.error) throw new Error('could not read corpus spend')
+  if (corpus.error || ops.error || open.error) throw new Error('could not read corpus spend')
   let spent = 0
   let committed = 0
+  const runningSweepOps = new Set<string>()
   for (const o of ops.data ?? []) {
     if (o.status === 'running') {
       // A running sweep is metered by its chunks, below; anything else by its estimate.
-      if (!o.sweep_id) committed += Number(o.est_cost_usd)
+      if (o.sweep_id) runningSweepOps.add(o.sweep_id)
+      else committed += Number(o.est_cost_usd)
     } else {
       spent += Number(o.cost_usd)
     }
   }
-  for (const c of chunks.data ?? []) committed += Number(c.cost_usd)
+  // Every chunk of a sweep whose op is still open: done chunks are spent money
+  // the op has not booked yet, running chunks are spending now.
+  const openSweeps = new Set([...(open.data ?? []).map(s => s.id), ...runningSweepOps])
+  if (openSweeps.size) {
+    const { data: chunks, error } = await sb.from('sweep_chunks').select('cost_usd').eq('corpus_id', corpusId).in('sweep_id', [...openSweeps])
+    if (error) throw new Error('could not read corpus spend')
+    for (const c of chunks ?? []) committed += Number(c.cost_usd)
+  }
   return { limit_usd: Number(corpus.data.budget_usd), spent_usd: spent, committed_usd: committed }
 }
 
@@ -151,16 +160,22 @@ export async function finishOp(opId: string, out: FinishOpInput = {}): Promise<v
   if (error) throw new Error(`could not finish op: ${error.message}`)
 }
 
-export async function failOp(opId: string, err: unknown, partial: Pick<FinishOpInput, 'costUsd' | 'inputTokens'> = {}): Promise<void> {
+export async function failOp(opId: string, err: unknown, partial: Pick<FinishOpInput, 'costUsd' | 'inputTokens' | 'unitsOut'> = {}, status: 'error' | 'cancelled' = 'error'): Promise<void> {
   const sb = serviceClient()
   const { data: row } = await sb.from('ops').select('created_at').eq('id', opId).single()
   const now = new Date()
   await sb.from('ops').update({
-    status: 'error',
-    error: redactSecrets(String((err as Error)?.message ?? err)).slice(0, 1000),
+    status,
+    units_out: partial.unitsOut ?? null,
+    error: err == null ? null : redactSecrets(String((err as Error)?.message ?? err)).slice(0, 1000),
     cost_usd: partial.costUsd ?? 0,
     input_tokens: partial.inputTokens ?? 0,
     finished_at: now.toISOString(),
     duration_ms: row ? now.getTime() - new Date(row.created_at).getTime() : null
   }).eq('id', opId).in('status', ['running', 'awaiting_approval'])
+}
+
+/** Close a running op as cancelled, booking what it spent before it stopped. */
+export async function cancelOp(opId: string, partial: Pick<FinishOpInput, 'costUsd' | 'inputTokens' | 'unitsOut'> = {}, reason: string | null = null): Promise<void> {
+  await failOp(opId, reason, partial, 'cancelled')
 }

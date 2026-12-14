@@ -34,7 +34,7 @@ Storage upload limit is still 50 MB per object.
 | `raw/<uuid>` or `raw/<uuid>/part_NNNN.<ext>` | (sources.raw_path) | the uploaded file; a folder of parts for files above the per-object limit, read by glob |
 | `units/<kind>/<source_id>/<prefix>_N.parquet` | `units:<kind>` | the units contract below, sorted by `unit_id` |
 | `columns/<column_id>/ingest-<source_id>/part_N.parquet` | `column` | ingest columns `(unit_id, value)` |
-| `columns/<column_id>/<sweep_id>.parquet` | `column` | sweep columns (Sprint 2) |
+| `columns/<column_id>/<sweep_id>_0.parquet` | `column` | sweep columns: boolean `unit_id, p, model_version`; choice adds `choice, probs`; score is `unit_id, score, probs, model_version` |
 | `tables/<name>/<source_id>/part_N.parquet` | `table:<name>` | an uploaded table as DuckDB read it |
 | `sets/<set_id>.parquet` | (sets table) | `unit_id` only |
 | `_staging/...` | never | work in progress; `lake-cleanup` removes it after a day |
@@ -110,6 +110,40 @@ storage policy admits exactly that path while the source is `uploading`. Then
 `POST .../uploaded` checks the object and either queues ingest (documents) or
 waits for a column mapping (tables, via `GET .../schema` and `POST .../ingest`).
 
+## Sweeps (`server/sweeps/`, Inngest `sweep-run`, `sweep-chunk`, `sweep-finalize`)
+
+- **Jev** (`server/utils/jev.ts`): `decideUnit` calls `experimental_decide` through
+  the gateway, 5 s timeout, no SDK retries, choice options shuffled. An
+  `InvalidResponseDataError` with "highest-probability" data is recovered.
+  402 and `quota_for_entity_exceeded` throw `JevQuotaError` (terminal). Cost is
+  input tokens × $0.042/M. Calls carry **no gateway tags**: the gateway bills
+  $0.000075 per tag per request, more than a short unit's tokens.
+- **Pacing** (`server/utils/pool.ts`): `runPaced` spaces calls to a per-minute
+  rate (2,700 across UDL; 1,350 per chunk with two chunks at once), 4 to 16 in
+  flight, and honours a 429's retry-after for every pool in the instance.
+- **Sample** (`POST .../sweeps/sample`): 200 random units not drawn before,
+  inline, one `sample` op, rows in `calibration_labels` with `label = null`. A
+  question with the same hash and model reuses its column.
+- **Calibration** (`shared/utils/calibration.ts`): labels weighted by
+  probability bin (bin share of the sample / labels in the bin), Kish
+  effective n, 95% Wilson intervals. "Nearest threshold first" is the
+  labelling order; no second paid draw.
+- **Run** (`POST .../sweeps`): targets are units without a value in the column.
+  None left: a $0 cached op with `saved_usd`. Otherwise a budget check, one
+  open sweep per corpus (unique index; 409), a `sweep` op, then `sweep-run`
+  writes `_staging/<sweep>/targets.parquet` and 2,000-unit `sweep_chunks`.
+- **Chunk** (account concurrency 2, retries 2, cancelOn sweep cancel and corpus
+  delete): budget and status check, read target rows joined to unit text, paced
+  pool, stop within 2 s of a cancel, long-format staging file, chunk row
+  closed. Cost and tokens add up across attempts. A quota error stops the sweep
+  as `budget_exceeded` without retries; 5 failed chunks fail it.
+- **Finalize** (concurrency 1 per sweep): one column file from the staging
+  files (`DISTINCT ON (unit_id)`, so a retried chunk cannot duplicate), register
+  it, column `built`, op closed with the summed cost, staging removed. A
+  cancelled or failed sweep registers nothing and removes its staging.
+- **Reconcile**: `scripts/reconcile-gateway.ts` compares `ops` with the
+  gateway's spend report for the model by hour.
+
 ## Delete and cleanup
 
 `DELETE /api/corpora/:id` marks the corpus `deleting` and sends
@@ -124,8 +158,8 @@ files, and unregistered unit/column/table files when no ingest is running.
 Tables, columns and RLS: `db_migrations/0001_control_plane.sql` and its
 README. Every table has `corpus_id`; authenticated users read rows of corpora
 they own; all writes go through the service role in server code, after
-`requireCorpus` has checked ownership. Realtime publishes `sources` and
-`sweep_chunks` (RLS applies to the stream).
+`requireCorpus` has checked ownership. Realtime publishes `sources`,
+`sweeps` and `sweep_chunks` (RLS applies to the stream).
 
 ## Auth
 

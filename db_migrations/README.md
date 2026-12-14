@@ -10,6 +10,7 @@ advisors and regenerate types with `npm run db:types`.
 | `0001_control_plane.sql` | corpora, sources, columns, lake_files, sets, sweeps, sweep_chunks, calibration_labels, chats, ops, findings, finding_citations; the `findings_cost` view; `allocate_unit_ids`; RLS (owner reads, service role writes); Realtime on `sources` and `sweep_chunks`; the `lake` bucket's size limit, MIME allowlist and upload policy |
 | `0002_app_errors.sql` | `app_errors` and `record_app_error` (service role only) |
 | `0003_private_owns_corpus.sql` | moves the ownership helper into the `private` schema so it is not callable over the API (advisor fix) |
+| `0004_sweeps.sql` | sweep bookkeeping (op, chunk size, targets file, error), chunk staging path and failed units, sample draw on calibration labels, Realtime on `sweeps` |
 
 Rules every migration follows:
 

@@ -14,7 +14,7 @@ Treat the corpus as a table whose rows are units (a page, a message, a thread). 
 |---|---|---|
 | 0. Free | SQL over metadata and existing columns, regex | about $0 |
 | 1. Embeddings | similarity search, clustering | paid once at ingest |
-| 2. Sweep | a decision model (Jev) answers a yes/no, choice or score question about every unit | about $26 per question |
+| 2. Sweep | a decision model (Jev) answers a yes/no, choice or score question about every unit | about $42 for one question on 600-token units; about $49 for ten in one request |
 | 3. Read | a small LLM extracts structured facts from the survivors | dollars per thousand units |
 | 4. Investigate | an agent works a hypothesis over a small set and returns a cited finding | dollars per run |
 | 5. Human | the investigator reads and judges | their time |

@@ -14,7 +14,7 @@
 
 - **Repo and runtime.** The Nuxt app is at the repo root (no `src/`, unlike cosmo). Nuxt 4, Nuxt UI 4, npm. Commands: `npm run dev` (port 3200), `npm run typecheck`, `npm run lint`, `npm run build`. `npm test` runs vitest (pure functions and the DuckDB sandbox).
 - **Conventions to match.** Nuxt UI dashboard primitives, neutral black-and-white theme, dense tables, monospace numbers. The existing pages under `app/pages/` are the design commitment. House conventions live in `~/claude-ops/conventions/` (`ai_sdk_usage.md`, `supabase_auth.md`, `nuxt_ui_chat.md`, `verification_artifacts.md`); read the relevant one before each sprint.
-- **Model calls.** Everything goes through the Vercel AI SDK (`ai` 7.0.133 or later) to the AI Gateway on `AI_GATEWAY_API_KEY`. No provider packages. Jev is called with `experimental_decide` and `gateway.decisionModel('typesafe-ai/jev')`. `experimental_evaluate` in older repos is a deprecated alias; do not copy it.
+- **Model calls.** Everything goes through the Vercel AI SDK (`ai` 7.0.133 or later) to the AI Gateway on `AI_GATEWAY_API_KEY`. No provider packages. Jev is called with `experimental_decide` and `gateway.decisionModel('typesafe-ai/jev')`. Never put gateway reporting tags on bulk calls: the gateway bills $0.000075 per tag per request. `experimental_evaluate` in older repos is a deprecated alias; do not copy it.
 - **No new vendors or accounts.** Kyle's rule for this build: nothing that needs a new account or a service outside the usual stack (Vercel, Supabase, Inngest, AI Gateway). New npm libraries are fine. If a task seems to need a new vendor, stop and find the in-stack way or defer it.
 - **Scaffolding source.** Auth, Inngest and chat plumbing come from `~/Programming/Workspace/cosmo/src/`, but it is a copy-and-strip, not a straight copy. Sprint 1.1 lists what to remove.
 - **Mock data.** `app/utils/mock.ts` is retired screen by screen. Its types are not the backend contract; the contracts are below. Do not delete a mock until the screen reads live data.
@@ -22,7 +22,7 @@
 - **Per-sprint loop.** Typecheck, lint, build, browser check of the touched screens, update this file (status and deviations) and `internal_docs/architecture.md`, report. The verification artifact lives in this folder (`verification/index.html`, captioned `.webp` screenshots, and a numbers table per sprint linking to `evals/results/*.json`) and is required before calling the work done.
 - **Commit and push.** Commit per sprint. Do not push or deploy without Kyle's say-so.
 - **This repo is public.** No secrets, no corpus data, no absolute home paths, no project refs, bucket URLs or signed tokens in commits. Committed screenshots use the synthetic fixtures only. Enron is public but contains real people's email: never commit its text or Parquet, and keep Enron screenshots to aggregates or in a gitignored folder. Before each commit run `git grep -nE '/Users/|supabase\.co|token=|sb_secret|vck_'`.
-- **Account setup.** Done in Sprint 0: Supabase project `udl` (us-east-1, Pro), Vercel project `udl` (iad1, linked to the GitHub repo), AI Gateway key `udl` ($50 a month, alerts at 50/75/100%). Still from Kyle: Inngest keys, Storage S3 access keys, raising the Storage global upload limit. Always deploy with `vercel deploy --target preview`; a plain first `vercel deploy` goes to production.
+- **Account setup.** Done in Sprint 0: Supabase project `udl` (us-east-1, Pro), Vercel project `udl` (iad1, linked to the GitHub repo), AI Gateway key `udl` ($100 a month since Sprint 2, alerts at 50/75/100%). Still from Kyle: Inngest keys, Storage S3 access keys, raising the Storage global upload limit. Always deploy with `vercel deploy --target preview`; a plain first `vercel deploy` goes to production.
 
 ---
 
@@ -245,7 +245,7 @@ All run locally on 2026-12-14 against the real Supabase project and the Inngest 
 - **h3.** `@nuxt/eslint`'s config inspector hoisted h3 v2, which broke `inngest/nuxt`; h3 v1 is now a direct dependency, as in cosmo.
 - Auto-imports: the server code uses explicit imports so scripts and tests can load it outside Nitro.
 
-### Sprint 2: sweeps, calibration and the ledger [Not Started]
+### Sprint 2: sweeps, calibration and the ledger [Done 2026-12-14; verified locally, not deployed; one check pending prod Inngest]
 **Goal:** Write a question, sample it, set a threshold, run it over the whole corpus, and get a column.
 **Estimated effort:** 2 days.
 
@@ -263,13 +263,28 @@ All run locally on 2026-12-14 against the real Supabase project and the Inngest 
 - 2.11 Evals: `evals/sweep-accuracy.ts` (question and model version in; precision, recall and AUC out, against fixture truth) and `evals/jev-vs-llm.ts` (Jev and a small LLM on the same labelled sample: agreement, cost, flip rate). Results go to `evals/results/*.json` and a row in `evals/RESULTS.md`, so a prompt or model change can be re-scored. `scripts/reconcile-gateway.ts` compares `ops` totals with the dedicated key's gateway usage for a time window.
 
 #### Verification
-- [ ] A boolean sweep over the full Enron corpus completes; the column has one row per target unit; `reconcile-gateway` shows the ledger within 2% of gateway usage.
-- [ ] Kill a chunk mid-run: the sweep resumes and finishes with no duplicate rows. A cancelled sweep leaves no queryable column data.
-- [ ] Cancel stops spend within one chunk. Starting a second sweep on the same corpus while one runs is refused.
-- [ ] Running the same question again costs $0 and says so.
-- [ ] On TechCorp (43 documents, so the sample is 20 labelled units and the sweep is the whole corpus), the calibration readout for `actionRequired` falls inside the 95% Wilson interval around the full-corpus truth.
-- [ ] A sweep that would exceed the corpus budget refuses to start; a gateway 402 stops a running sweep without retries.
-- [ ] Other apps' Inngest crons still run on time while a sweep is in progress.
+All run locally on 2026-12-14 against the real Supabase project, the Inngest dev server and the AI Gateway; not on Vercel. Numbers: [verification/index.html](verification/index.html), [evals/RESULTS.md](../../evals/RESULTS.md).
+- [x] A boolean sweep over the full Enron corpus completes; the column has one row per target unit; `reconcile-gateway` shows the ledger within 2% of gateway usage. *Threads (225,411; messages would be about $19). Quote $13.32, actual $13.58 (102%), about 107 minutes at 35.4 units/s observed, 33 throttled calls, 113 chunks of 2,000. 99 threads came back `max_tokens_exceeded` and were left unanswered; two follow-up sweeps on the same column targeted only those (99, then 16, for $0.095) after the state cap fix below. Column: 225,411 rows, 225,411 distinct ids, 11,128 at p ≥ 0.5. Reconcile over 20:00-22:00 UTC: ledger $13.5776 and 323.28M tokens against gateway $13.5878 and 323.52M (-0.075% on both).*
+- [x] Kill a chunk mid-run: the sweep resumes and finishes with no duplicate rows. A cancelled sweep leaves no queryable column data. *Dev-only fault injection kills chunk 1 of a TechCorp sweep (chunk size 10) after 8 units; Inngest retries it, the sweep finishes: 43 rows, 43 distinct, equal to targets. The wasted partial attempt is booked. Cancelled sweep: no `lake_files` row, 0 staging and 0 column objects, column back to `sampling`.*
+- [x] Cancel stops spend within one chunk. Starting a second sweep on the same corpus while one runs is refused. *Pending chunks become `cancelled`, the running chunk polls the sweep every 2 s and stops. The first Enron attempt was cancelled at 13,951 threads: 107 chunks never ran, op closed `cancelled` at its spend. A second sweep while one runs: 409.*
+- [x] Running the same question again costs $0 and says so. *Same column: `cached: true`, $0 op with `saved_usd` equal to the column's cost; the builder shows "Run again ($0, already answered)". Sampling the same question text reuses the column.*
+- [ ] On TechCorp (43 documents, so the sample is 20 labelled units and the sweep is the whole corpus), the calibration readout for `actionRequired` falls inside the 95% Wilson interval around the full-corpus truth. *Half met. 20 labels from truth: readout precision 0.76 (0.50-0.91), recall 1.00 (0.71-1.00). Full truth: precision 0.64 (0.47-0.78), recall 0.91 (0.73-0.98). Precision is inside; recall 1.00 is just above 0.98 because the 20 labels held no missed positive. The other way round, the truth sits inside the readout's own intervals for both. Full-corpus AUC 0.68: Jev is weak on this question.*
+- [x] A sweep that would exceed the corpus budget refuses to start; a gateway 402 stops a running sweep without retries. *30 MB shipments corpus, $1 budget: 402 "...$0.00 used of $1.00, and this needs about $1.45." The 402 was simulated (a dev-only fault throws `JevQuotaError` in chunk 1): one attempt, no retry, sweep `budget_exceeded`, op `error` with its spend.*
+- [ ] Other apps' Inngest crons still run on time while a sweep is in progress. *Pending: needs the production Inngest account; locally there is only the dev server. Sweep chunks use an account-scoped concurrency key limited to 2.*
+
+#### Sprint 2 results and deviations
+- **Gateway tags cost money.** The first Enron attempt billed 3.6 times its token cost. The spend report showed `totalCost` above `marketCost` by exactly requests × tags × $0.000075; 30 untagged against 30 one-tag calls confirmed it. Jev calls now go untagged, `reconcile-gateway` compares by model and hour, and the 15 earlier ops rows were corrected to what was billed. Sprint 2 paid $2.90 for the cancelled attempt and about $2.09 of that was tag fees.
+- **Jev billing.** Billed tokens are about 1.1 × our chars/4 estimate plus 340 per request (200 Enron threads and messages). `JEV_OVERHEAD_TOKENS` went from 30 to 340 and `JEV_TOKENS_PER_CHAR4 = 1.1` was added. A million 600-token units is about $42 per question, not $26; extra questions in the same request cost about 17 tokens each.
+- **State cap.** Jev counts some Enron text far denser than chars/4: threads over about 67k characters came back `max_tokens_exceeded`. State is now capped at 56k characters, and a unit still too long is retried on its first half (at most twice).
+- **Pacing.** 2,700 calls a minute across UDL is 1,350 per chunk with two chunks; the sample runs at that rate too (200 units in about 9 s, not 1 s). Observed 35-41 units/s on Enron.
+- **"Second sample stratified toward the threshold"** is the builder's labelling order (nearest the threshold first) plus probability-bin weights, not a second paid draw. Resample draws 200 more units not drawn before.
+- **Column files** are `columns/<column>/<sweep>_0.parquet`; a fill-in sweep adds a file rather than rewriting one, and the view unions them.
+- **Partial coverage.** A chunk that finishes with unanswered units is still `done`; the sweep finalizes with the units it has, and running the question again targets only the rest. Fewer than 5 failed chunks still finalize.
+- **Fault injection** (`test` options on `POST .../sweeps`, refused in production and on Vercel) stands in for a process kill and a real 402.
+- **The builder** is live end to end (column picker, sample, labels, threshold, quote, run, $0 re-run). The target set is the whole corpus only; saved sets arrive with Sprint 3. The running state is `/sweeps/:id` (Realtime on `sweeps` and `sweep_chunks`, 5 s polling while open). The Ledger reads `ops`; the sidebar Findings badge is still a mock.
+- **Evals.** `sweep-accuracy` on TechCorp `actionRequired`: precision 0.64, recall 0.91, AUC 0.68. `jev-vs-llm` (43 messages, `openai/gpt-6-luna`): agreement 0.88, Jev repeat flips 0/43, accuracy Jev 0.67 against the LLM's 0.60; untagged, Jev $0.0008 and the LLM $0.0020.
+- **2.10 (baseline pass)** skipped, as instructed.
+- **Spend.** Sprint 2 total about $16.79 of a $60 cap: Enron sweep $13.58, cancelled attempt $2.90, fill-ins $0.095, samples, TechCorp and shipments tests about $0.15, evals $0.02, tag probe and diagnostics about $0.05.
 
 ---
 
@@ -358,7 +373,9 @@ The three unmocked frames use standard Nuxt UI pieces (modal, file upload, progr
 
 ## Rough running costs
 
-- A boolean sweep over 1M units of about 600 tokens: about $25 of Jev, under $1 of compute. Enron should be $10 to $15 per pass.
+- A boolean sweep over 1M units of about 600 tokens: about $42 of Jev (Sprint 2 measured about 1.1 times the unit's tokens plus 340 tokens per request), under $1 of compute. Ten questions in one request: about $49. Bundling questions is the main lever, since the per-request overhead is paid once.
+- Enron, one boolean question: $13.32 quoted over 225,411 threads (mean 970 estimated tokens); messages would be about $19.
+- Gateway reporting tags cost $0.000075 per tag per request. Two tags on every call would have tripled the Enron bill (about $47), so Jev calls go untagged.
 - Sprint 0 probes: $0.135 of Jev.
 - Platform: one Supabase project, Vercel functions, Inngest free tier (about 500 executions per million-unit sweep at 2,000 units a chunk; measurement pending Inngest keys).
 - Time, not money, is the cost of the gateway's 3,000-per-minute Jev limit: about 3.2 hours per Enron pass, 6 hours per million units.

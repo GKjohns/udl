@@ -1,0 +1,310 @@
+{
+  "eval": "jev-vs-llm",
+  "date": "2026-12-14T19:56:25.795Z",
+  "corpus": "52b68c41-b9ed-4b8c-a2c6-7ca92d03850b",
+  "kind": "message",
+  "question": "Does this message ask someone to do something, make a decision, or respond?",
+  "n": 43,
+  "models": {
+    "jev": "typesafe-ai/jev",
+    "llm": "openai/gpt-6-luna"
+  },
+  "agreement": 0.8837209302325582,
+  "jevFlipRate": 0,
+  "meanAbsDp": 0.008837209302325582,
+  "cost": {
+    "jevOnePassUsd": 0.0008123,
+    "jevTokensOnePass": 19340,
+    "llmUsd": 0.0020251,
+    "llmCostReportedByGateway": true,
+    "llmInputTokens": 9996,
+    "llmOutputTokens": 2051,
+    "llmOverJev": 2.4930444417087285,
+    "note": "Prices without gateway tags. This run sent 2 reporting tags per call, which the gateway billed at $0.000075 per tag per request on top (Jev 2 passes: +$0.0129; LLM: +$0.00645). Later runs send no tags."
+  },
+  "truth": {
+    "n": 43,
+    "jev": {
+      "n": 43,
+      "tp": 21,
+      "fp": 12,
+      "fn": 2,
+      "tn": 8,
+      "precision": 0.6363636363636364,
+      "recall": 0.9130434782608695,
+      "accuracy": 0.6744186046511628,
+      "auc": 0.6891304347826087
+    },
+    "llm": {
+      "n": 43,
+      "tp": 21,
+      "fp": 15,
+      "fn": 2,
+      "tn": 5,
+      "precision": 0.5833333333333334,
+      "recall": 0.9130434782608695,
+      "accuracy": 0.6046511627906976,
+      "auc": 0.5815217391304348
+    }
+  },
+  "rows": [
+    {
+      "unit_id": 0,
+      "p1": 0.98,
+      "p2": 0.98,
+      "llm": true
+    },
+    {
+      "unit_id": 1,
+      "p1": 0.97,
+      "p2": 0.97,
+      "llm": true
+    },
+    {
+      "unit_id": 2,
+      "p1": 0.88,
+      "p2": 0.87,
+      "llm": true
+    },
+    {
+      "unit_id": 3,
+      "p1": 0.98,
+      "p2": 0.98,
+      "llm": true
+    },
+    {
+      "unit_id": 4,
+      "p1": 0.97,
+      "p2": 0.97,
+      "llm": true
+    },
+    {
+      "unit_id": 5,
+      "p1": 0.97,
+      "p2": 0.97,
+      "llm": true
+    },
+    {
+      "unit_id": 6,
+      "p1": 0.94,
+      "p2": 0.94,
+      "llm": true
+    },
+    {
+      "unit_id": 7,
+      "p1": 0.96,
+      "p2": 0.96,
+      "llm": true
+    },
+    {
+      "unit_id": 8,
+      "p1": 0.97,
+      "p2": 0.97,
+      "llm": true
+    },
+    {
+      "unit_id": 9,
+      "p1": 0.44,
+      "p2": 0.42,
+      "llm": true
+    },
+    {
+      "unit_id": 10,
+      "p1": 0.12,
+      "p2": 0.11,
+      "llm": false
+    },
+    {
+      "unit_id": 11,
+      "p1": 0.96,
+      "p2": 0.95,
+      "llm": true
+    },
+    {
+      "unit_id": 12,
+      "p1": 0.07,
+      "p2": 0.07,
+      "llm": false
+    },
+    {
+      "unit_id": 13,
+      "p1": 0.98,
+      "p2": 0.97,
+      "llm": true
+    },
+    {
+      "unit_id": 14,
+      "p1": 0.55,
+      "p2": 0.55,
+      "llm": true
+    },
+    {
+      "unit_id": 15,
+      "p1": 0.98,
+      "p2": 0.98,
+      "llm": true
+    },
+    {
+      "unit_id": 16,
+      "p1": 0.56,
+      "p2": 0.57,
+      "llm": true
+    },
+    {
+      "unit_id": 17,
+      "p1": 0.7,
+      "p2": 0.76,
+      "llm": true
+    },
+    {
+      "unit_id": 18,
+      "p1": 0.93,
+      "p2": 0.92,
+      "llm": true
+    },
+    {
+      "unit_id": 19,
+      "p1": 0.49,
+      "p2": 0.49,
+      "llm": true
+    },
+    {
+      "unit_id": 20,
+      "p1": 0.35,
+      "p2": 0.29,
+      "llm": true
+    },
+    {
+      "unit_id": 21,
+      "p1": 0.83,
+      "p2": 0.83,
+      "llm": true
+    },
+    {
+      "unit_id": 22,
+      "p1": 0.6,
+      "p2": 0.59,
+      "llm": true
+    },
+    {
+      "unit_id": 23,
+      "p1": 0.24,
+      "p2": 0.29,
+      "llm": true
+    },
+    {
+      "unit_id": 24,
+      "p1": 0.8,
+      "p2": 0.81,
+      "llm": true
+    },
+    {
+      "unit_id": 25,
+      "p1": 0.09,
+      "p2": 0.09,
+      "llm": false
+    },
+    {
+      "unit_id": 26,
+      "p1": 0.98,
+      "p2": 0.98,
+      "llm": true
+    },
+    {
+      "unit_id": 27,
+      "p1": 0.96,
+      "p2": 0.96,
+      "llm": true
+    },
+    {
+      "unit_id": 28,
+      "p1": 0.91,
+      "p2": 0.91,
+      "llm": true
+    },
+    {
+      "unit_id": 29,
+      "p1": 0.74,
+      "p2": 0.73,
+      "llm": true
+    },
+    {
+      "unit_id": 30,
+      "p1": 0.64,
+      "p2": 0.64,
+      "llm": false
+    },
+    {
+      "unit_id": 31,
+      "p1": 0.65,
+      "p2": 0.65,
+      "llm": true
+    },
+    {
+      "unit_id": 32,
+      "p1": 0.12,
+      "p2": 0.13,
+      "llm": false
+    },
+    {
+      "unit_id": 33,
+      "p1": 0.88,
+      "p2": 0.89,
+      "llm": true
+    },
+    {
+      "unit_id": 34,
+      "p1": 0.97,
+      "p2": 0.97,
+      "llm": true
+    },
+    {
+      "unit_id": 35,
+      "p1": 0.99,
+      "p2": 0.99,
+      "llm": true
+    },
+    {
+      "unit_id": 36,
+      "p1": 0.55,
+      "p2": 0.57,
+      "llm": true
+    },
+    {
+      "unit_id": 37,
+      "p1": 0.87,
+      "p2": 0.86,
+      "llm": true
+    },
+    {
+      "unit_id": 38,
+      "p1": 0.07,
+      "p2": 0.07,
+      "llm": false
+    },
+    {
+      "unit_id": 39,
+      "p1": 0.93,
+      "p2": 0.93,
+      "llm": true
+    },
+    {
+      "unit_id": 40,
+      "p1": 0.95,
+      "p2": 0.95,
+      "llm": true
+    },
+    {
+      "unit_id": 41,
+      "p1": 0.31,
+      "p2": 0.33,
+      "llm": false
+    },
+    {
+      "unit_id": 42,
+      "p1": 0.55,
+      "p2": 0.52,
+      "llm": true
+    }
+  ]
+}
