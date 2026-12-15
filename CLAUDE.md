@@ -21,7 +21,7 @@ Node 22. The Nuxt app is at the repo root (no `src/`).
 
 ## Layout
 
-- `app/`: pages (`/` Corpus, `/investigation`, `/investigation/:id`, `/evidence`, `/evidence/:unitId`, `/findings`, `/sweeps/new`, `/sweeps/:id`, `/ledger`; all live), `auth/` pages, `composables/useCorpus.ts`, `utils/agent.ts` (cells and plan rows from chat messages), modals.
+- `app/`: pages (`/` public landing, `/corpus` Corpus, `/investigation`, `/investigation/:id`, `/evidence`, `/evidence/:unitId`, `/findings`, `/sweeps/new`, `/sweeps/:id`, `/ledger`; all live), `auth/` pages, `composables/useCorpus.ts`, `utils/agent.ts` (cells and plan rows from chat messages), modals.
 - `server/api/`: `me`, `corpora` (list, create, overview, delete), `corpora/:id/sources` (issue upload path, uploaded, schema, ingest), `corpora/:id/sweeps` (sample, run, progress, cancel), `corpora/:id/columns` (detail, threshold, labels), `corpora/:id/chats` (list, create, get, stream a reply, delete), `corpora/:id/units/:unitId` (evidence), `corpora/:id/findings` (list, promote/refute), `corpora/:id/ledger`, `inngest`.
 - `server/agent/`: the investigation agent: `tools.ts` (tools and the approval gate), `policy.ts` (spending rules, pure), `prompt.ts`, `subagent.ts` (`investigate`).
 - `server/sweeps/`: sample, run, chunk, finalize and recall-audit logic behind the Inngest `sweep-*` functions and the agent tools.
