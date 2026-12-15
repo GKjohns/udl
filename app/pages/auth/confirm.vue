@@ -92,7 +92,7 @@ watchEffect(() => {
   if (stored) localStorage.removeItem('auth_redirect')
 
   const redirect = (route.query.redirect as string | undefined) || stored || '/'
-  navigateTo(redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : '/', { replace: true })
+  navigateTo(redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : '/corpus', { replace: true })
 })
 </script>
 

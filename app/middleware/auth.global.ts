@@ -1,5 +1,6 @@
 /**
- * Every page needs a session except /auth/** (UDL's pages live at the root,
+ * Every page needs a session except the landing page at / and /auth/**
+ * (UDL's pages live at the root,
  * unlike cosmo's /app prefix). Every API route enforces auth and the email
  * allowlist on its own, so this guard is about where people land, not what
  * they can read.
@@ -20,6 +21,11 @@ export default defineNuxtRouteMiddleware((to) => {
   const user = useSupabaseUser()
   const session = useSupabaseSession()
   const isAuthPage = to.path === '/auth' || to.path.startsWith('/auth/')
+
+  // The landing page is public; signed-in people go straight to their corpus.
+  if (to.path === '/') {
+    return user.value || session.value ? navigateTo('/corpus') : undefined
+  }
 
   // Gate on `!user && !session` (cosmo): session-but-no-user is a transient claims hiccup.
   if (!isAuthPage && !user.value && !session.value) {

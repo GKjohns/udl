@@ -19,7 +19,7 @@ function validate(s: Partial<typeof state>): FormError[] {
 
 function safeRedirect() {
   const r = route.query.redirect as string | undefined
-  return r && r.startsWith('/') && !r.startsWith('//') ? r : '/'
+  return r && r.startsWith('/') && !r.startsWith('//') ? r : '/corpus'
 }
 
 async function onSubmit(_e: FormSubmitEvent<typeof state>) {

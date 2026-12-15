@@ -18,7 +18,7 @@ watch(() => route.path, (p) => {
 })
 
 const links = computed<NavigationMenuItem[][]>(() => [[
-  { label: 'Corpus', icon: 'i-lucide-database', to: '/', exact: true },
+  { label: 'Corpus', icon: 'i-lucide-database', to: '/corpus', exact: true },
   { label: 'Investigation', icon: 'i-lucide-notebook-text', to: '/investigation' },
   { label: 'Sweeps', icon: 'i-lucide-scan-search', to: '/sweeps/new' },
   { label: 'Evidence', icon: 'i-lucide-file-search', to: '/evidence' },
@@ -63,7 +63,7 @@ async function signOut() {
     >
       <template #header="{ collapsed }">
         <NuxtLink
-          to="/"
+          to="/corpus"
           class="flex items-baseline gap-2 min-w-0"
           :class="collapsed ? 'mx-auto' : ''"
         >
